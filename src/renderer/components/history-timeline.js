@@ -1,5 +1,6 @@
 // src/renderer/components/history-timeline.js
 import { historyManager } from '../utils/history-manager.js'
+import { icon } from '../utils/icons.js'
 
 export function createHistoryTimeline(container, state) {
   let isOpen = false
@@ -11,7 +12,7 @@ export function createHistoryTimeline(container, state) {
   timelineEl.innerHTML = `
     <div class="ht-header">
       <span class="ht-title">Historial de Cambios</span>
-      <button class="ht-close">&times;</button>
+      <button class="ht-close" aria-label="Cerrar historial">${icon('close')}</button>
     </div>
     <div class="ht-list"></div>
   `

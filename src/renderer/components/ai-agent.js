@@ -11,6 +11,7 @@ import { escapeHtml, renderMarkdown } from "../utils/markdown.js";
 import { estimateTokens } from "../utils/token-counter.js";
 import { MemoryManager } from "../utils/memory-manager.js";
 import { checkpointManager } from "../utils/checkpoint-manager.js";
+import { icon } from "../utils/icons.js";
 
 const generateId = () => Math.random().toString(36).substring(2, 11);
 
@@ -126,39 +127,30 @@ export class AIAgent {
     this.container.innerHTML = `
       <div class="ai-agent-container">
 
-        <!-- HEADER -->
         <div class="ai-agent-header">
-          <div class="ai-tabs">
-            <button class="ai-tab ${this.activeTab === "agent" ? "active" : ""}" data-tab="agent">Agente</button>
-            <button class="ai-tab ${this.activeTab === "chat" ? "active" : ""}"  data-tab="chat">Chat</button>
-            <button class="ai-tab ${this.activeTab === "history" ? "active" : ""}" data-tab="history">Historial</button>
+          <div class="ai-tabs" role="group" aria-label="Vistas del asistente">
+            <button class="ai-tab ${this.activeTab === "agent" ? "active" : ""}" aria-pressed="${this.activeTab === "agent"}" data-tab="agent">${icon('sparkles', 14)}Agente</button>
+            <button class="ai-tab ${this.activeTab === "chat" ? "active" : ""}" aria-pressed="${this.activeTab === "chat"}" data-tab="chat">Chat</button>
+            <button class="ai-tab ${this.activeTab === "history" ? "active" : ""}" aria-pressed="${this.activeTab === "history"}" data-tab="history">Historial</button>
           </div>
-          <div class="ai-mode-toggle" id="ai-mode-toggle">
-            <button class="ai-mode-btn ${this.mode === "simple" ? "active" : ""}" data-mode="simple" title="Modo Simple — responde directo">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Simple
-            </button>
-            <button class="ai-mode-btn ${this.mode === "planner" ? "active" : ""}" data-mode="planner" title="Modo Planificador — crea un plan y ejecuta fase por fase">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="14" x2="10" y2="14"/><line x1="8" y1="18" x2="14" y2="18"/></svg>
-              Plan
-            </button>
-          </div>
-          <span class="ai-model-badge" id="ai-model-badge">${escapeHtml(this.activeModel)}</span>
-          <span class="ai-token-count" id="ai-token-count" title="Tokens aproximados en el contexto actual">0 tokens</span>
           <div class="ai-header-actions">
-            <button class="ai-btn-icon" id="ai-btn-new-chat" title="Nueva conversación">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button>
-            <button class="ai-btn-icon" id="ai-btn-settings" title="Configuración">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06-.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            </button>
+            <button class="ai-btn-icon" id="ai-btn-new-chat" title="Nueva conversación" aria-label="Nueva conversación">${icon('plus')}</button>
+            <button class="ai-btn-icon" id="ai-btn-settings" title="Configuración del asistente" aria-label="Configuración del asistente" aria-expanded="false" aria-controls="ai-settings-panel">${icon('sliders')}</button>
           </div>
+        </div>
+        <div class="ai-model-toolbar">
+          <div class="ai-mode-toggle" id="ai-mode-toggle" role="group" aria-label="Modo del agente">
+            <button class="ai-mode-btn ${this.mode === "simple" ? "active" : ""}" aria-pressed="${this.mode === "simple"}" data-mode="simple" title="Modo Simple — responde directo">Simple</button>
+            <button class="ai-mode-btn ${this.mode === "planner" ? "active" : ""}" aria-pressed="${this.mode === "planner"}" data-mode="planner" title="Modo Planificador — crea un plan y ejecuta fase por fase">Plan</button>
+          </div>
+          <button class="ai-model-badge" id="ai-model-badge" title="Cambiar modelo" aria-label="Cambiar modelo">${escapeHtml(this.activeModel)}</button>
+          <span class="ai-token-count" id="ai-token-count" title="Tokens aproximados en el contexto actual">0 tokens</span>
         </div>
 
         <!-- SETTINGS PANEL -->
-        <div class="ai-settings-popover" id="ai-settings-panel" style="display:none">
+        <div class="ai-settings-popover" id="ai-settings-panel" popover="manual" style="display:none" aria-label="Configuración del asistente">
           <div class="ai-settings-group">
-            <label>Proveedor</label>
+            <label for="ai-provider-select">Proveedor</label>
             <select id="ai-provider-select" class="ai-select">
               <option value="ollama"   ${this.provider === "ollama" ? "selected" : ""}>Ollama (Local)</option>
               <option value="deepseek" ${this.provider === "deepseek" ? "selected" : ""}>DeepSeek API</option>
@@ -166,19 +158,19 @@ export class AIAgent {
             </select>
           </div>
           <div class="ai-settings-group">
-            <label>Modelo</label>
+            <label for="ai-model-select">Modelo</label>
             <select id="ai-model-select" class="ai-select"><option>Cargando...</option></select>
           </div>
           <div class="ai-settings-group">
-            <label>LÃ­mite de pasos (Iteraciones)</label>
+            <label for="ai-max-iter-input">Límite de pasos</label>
             <input type="number" id="ai-max-iter-input" class="ai-input" min="5" max="100" value="${this.state.settings?.maxIterations || 25}">
           </div>
           <div class="ai-settings-group" id="ai-apikey-group" style="display:${this.provider === "deepseek" ? "block" : "none"}">
-            <label>API Key DeepSeek</label>
+            <label for="ai-apikey-input">API Key DeepSeek</label>
             <input type="password" id="ai-apikey-input" class="ai-input" value="${escapeHtml(this.deepseekApiKey)}" placeholder="sk-...">
           </div>
           <div class="ai-settings-group" id="ai-groqkey-group" style="display:${this.provider === "groq" ? "block" : "none"}">
-            <label>API Key Groq</label>
+            <label for="ai-groqkey-input">API Key Groq</label>
             <input type="password" id="ai-groqkey-input" class="ai-input" value="${escapeHtml(this.groqApiKey)}" placeholder="gsk_...">
           </div>
           <div class="ai-settings-group">
@@ -209,18 +201,17 @@ export class AIAgent {
               <div class="ai-context-chips" id="ai-context-chips"></div>
             </div>
             <div class="ai-input-wrapper">
-              <textarea id="ai-input" class="ai-textarea" placeholder="Pregunta a Nova AI... (Ctrl+Enter para enviar)" rows="1" maxlength="8000"></textarea>
+              <textarea id="ai-input" class="ai-textarea" aria-label="Mensaje para Nova AI" aria-describedby="ai-composer-hint" placeholder="Pregunta, crea o revisa código…" rows="2" maxlength="8000"></textarea>
               <div class="ai-input-actions">
-                <button class="ai-btn-icon ai-btn-attach" id="ai-btn-attach" title="Adjuntar contexto">@</button>
-                <button class="ai-btn-send" id="ai-btn-send" title="Enviar (Ctrl+Enter)">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                </button>
-                <button class="ai-btn-stop" id="ai-btn-stop" style="display:none" title="Detener generación">
+                <button class="ai-btn-icon ai-btn-attach" id="ai-btn-attach" title="Adjuntar contexto" aria-label="Adjuntar contexto" aria-expanded="false">${icon("paperclip")}</button>
+                <span class="ai-composer-hint" id="ai-composer-hint">Ctrl + Enter</span>
+                <button class="ai-btn-send" id="ai-btn-send" title="Enviar (Ctrl+Enter)" aria-label="Enviar mensaje">${icon('arrowUp')}</button>
+                <button class="ai-btn-stop" id="ai-btn-stop" style="display:none" title="Detener generación" aria-label="Detener generación">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
                 </button>
               </div>
             </div>
-            <div class="ai-status" id="ai-status"></div>
+            <div class="ai-status" id="ai-status" role="status" aria-live="polite"></div>
           </div>
 
           <div class="ai-history-view" id="ai-history-view" style="display:none">
@@ -233,10 +224,10 @@ export class AIAgent {
         </div>
 
         <!-- CONTEXT MENU -->
-        <div class="ai-context-menu" id="ai-context-menu" style="display:none">
-          <div class="ai-context-item" data-context="active-file">📄 <span>Archivo activo</span></div>
-          <div class="ai-context-item" data-context="selection">✂️ <span>Selección actual</span></div>
-          <div class="ai-context-item" data-context="project">📁 <span>Estructura del proyecto</span></div>
+        <div class="ai-context-menu" id="ai-context-menu" popover="manual" style="display:none" aria-label="Adjuntar contexto">
+          <button class="ai-context-item" data-context="active-file">${icon('file')}<span>Archivo activo</span></button>
+          <button class="ai-context-item" data-context="selection">${icon('code')}<span>Selección actual</span></button>
+          <button class="ai-context-item" data-context="project">${icon('folder')}<span>Estructura del proyecto</span></button>
         </div>
       </div>
     `;
@@ -246,31 +237,27 @@ export class AIAgent {
     const projectName = this.state.currentFolder
       ? this.state.currentFolder.split(/[\\/]/).pop()
       : null;
-
+    const suggestions = [
+      ['folder', 'Analizar proyecto', 'Analiza la estructura del proyecto y explica cómo está organizado'],
+      ['search', 'Buscar y corregir errores', 'Revisa el archivo activo, encuentra bugs y corrígelos'],
+      ['code', 'Refactorizar código', 'Refactoriza el código del archivo activo para que sea más limpio, eficiente y siga buenas prácticas'],
+      ['flask', 'Generar tests', 'Crea tests unitarios completos para el archivo activo'],
+      ['message', 'Explicar código', 'Explica en detalle qué hace este archivo y cada función importante'],
+      ['sparkles', 'Optimizar rendimiento', 'Optimiza el rendimiento del código del archivo activo'],
+    ];
     return `
       <div class="ai-welcome">
-        <div class="ai-welcome-logo">✦</div>
-        <h2 class="ai-welcome-title">Nova AI</h2>
-        <p class="ai-welcome-subtitle">
-          ${
-            projectName
-              ? `Proyecto: <strong>${escapeHtml(projectName)}</strong>${this.projectType ? ` · ${escapeHtml(this.projectType)}` : ""}`
-              : "Agente de programación con acceso completo al proyecto"
-          }
-        </p>
+        <div class="ai-welcome-logo" aria-hidden="true">${icon('sparkles', 25)}</div>
+        <h2 class="ai-welcome-title">Tu asistente de código</h2>
+        <p class="ai-welcome-subtitle">${projectName
+          ? `Trabajando en <strong>${escapeHtml(projectName)}</strong>${this.projectType ? ` · ${escapeHtml(this.projectType)}` : ''}`
+          : 'Explora tu proyecto y convierte ideas en código con Nova AI.'}</p>
         <div class="ai-suggestions">
-          <button class="ai-suggestion-btn" data-prompt="Analiza la estructura del proyecto y explica cómo está organizado">Analizar proyecto</button>
-          <button class="ai-suggestion-btn" data-prompt="Revisa el archivo activo, encuentra bugs y corrígelos">Buscar y corregir bugs</button>
-          <button class="ai-suggestion-btn" data-prompt="Refactoriza el código del archivo activo para que sea más limpio, eficiente y siga buenas prácticas">Refactorizar código</button>
-          <button class="ai-suggestion-btn" data-prompt="Crea tests unitarios completos para el archivo activo">Generar tests</button>
-          <button class="ai-suggestion-btn" data-prompt="Explica en detalle qué hace este archivo y cada función importante">Explicar código</button>
-          <button class="ai-suggestion-btn" data-prompt="Optimiza el rendimiento del código del archivo activo">Optimizar rendimiento</button>
+          ${suggestions.map(([name, label, prompt]) => `<button class="ai-suggestion-btn" data-prompt="${escapeHtml(prompt)}">${icon(name)}<span>${label}</span>${icon('arrowRight', 13)}</button>`).join('')}
         </div>
         <div class="ai-shortcuts">
-          <div class="ai-shortcut"><kbd>Ctrl+Enter</kbd> Enviar</div>
-          <div class="ai-shortcut"><kbd>@</kbd> Adjuntar contexto</div>
-          <div class="ai-shortcut"><kbd>Ctrl+L</kbd> Enviar selección</div>
-          <div class="ai-shortcut"><kbd>Esc</kbd> Detener agente</div>
+          <div class="ai-shortcut"><kbd>Ctrl + L</kbd><span>Enviar selección</span></div>
+          <div class="ai-shortcut"><kbd>@</kbd><span>Adjuntar contexto</span></div>
         </div>
       </div>
     `;
@@ -278,13 +265,13 @@ export class AIAgent {
 
   renderHistoryList() {
     if (!this.conversations.length)
-      return `<div class="ai-empty-history">No hay conversaciones guardadas</div>`;
+      return `<div class="ai-empty-history"><strong>Aquí comienza tu historial</strong><p>Las conversaciones se guardan al trabajar con el asistente.</p></div>`;
     return this.conversations
       .map(
         (c) => `
       <div class="ai-history-item" data-id="${c.id}">
         <div class="ai-history-info">
-          <div class="ai-history-title">${escapeHtml(c.title)}</div>
+          <button class="ai-history-title" title="Cargar conversación">${escapeHtml(c.title)}</button>
           <div class="ai-history-meta">
             <span class="ai-history-model">${escapeHtml(c.model)}</span>
             <span class="ai-history-date">${formatDate(c.date)}</span>
@@ -292,8 +279,8 @@ export class AIAgent {
           </div>
         </div>
         <div class="ai-history-actions">
-          <button class="ai-btn-icon ai-btn-load" title="Cargar">📂</button>
-          <button class="ai-btn-icon ai-btn-delete" title="Eliminar">🗑️</button>
+          <button class="ai-btn-icon ai-btn-load" title="Cargar conversación" aria-label="Cargar conversación">${icon("folder")}</button>
+          <button class="ai-btn-icon ai-btn-delete" title="Eliminar conversación" aria-label="Eliminar conversación">${icon("trash")}</button>
         </div>
       </div>
     `,
@@ -325,12 +312,14 @@ export class AIAgent {
         localStorage.setItem("ide_agent_mode", this.mode);
         this.container
           .querySelectorAll(".ai-mode-btn")
-          .forEach((b) =>
-            b.classList.toggle("active", b.dataset.mode === this.mode),
-          );
+          .forEach((b) => {
+            const active = b.dataset.mode === this.mode;
+            b.classList.toggle("active", active);
+            b.setAttribute("aria-pressed", String(active));
+          });
         const labels = {
-          simple: "⚡ Modo Simple",
-          planner: "📋 Modo Planificador",
+          simple: "Modo Simple",
+          planner: "Modo Planificador",
         };
         this.showStatus(labels[this.mode] || this.mode, "info");
       });
@@ -363,9 +352,27 @@ export class AIAgent {
     // Settings toggle
     const settingsBtn = this.container.querySelector("#ai-btn-settings");
     const settingsPanel = this.container.querySelector("#ai-settings-panel");
-    settingsBtn.addEventListener("click", () => {
-      settingsPanel.style.display =
-        settingsPanel.style.display === "none" ? "block" : "none";
+    const hideSettings = () => {
+      if (settingsPanel.matches(":popover-open")) settingsPanel.hidePopover();
+      settingsPanel.style.display = "none";
+      settingsBtn.setAttribute("aria-expanded", "false");
+    };
+    const toggleSettings = (e) => {
+      e.stopPropagation();
+      if (settingsPanel.style.display !== "none") return hideSettings();
+      settingsPanel.style.display = "block";
+      settingsPanel.showPopover?.();
+      const r = settingsBtn.getBoundingClientRect();
+      const panel = settingsPanel.getBoundingClientRect();
+      settingsPanel.style.left = Math.max(8, Math.min(r.right - panel.width, window.innerWidth - panel.width - 8)) + "px";
+      settingsPanel.style.top = Math.max(8, Math.min(r.bottom + 8, window.innerHeight - panel.height - 8)) + "px";
+      settingsBtn.setAttribute("aria-expanded", "true");
+    };
+    settingsBtn.addEventListener("click", toggleSettings);
+    const modelBadge = this.container.querySelector("#ai-model-badge");
+    modelBadge.addEventListener("click", toggleSettings);
+    document.addEventListener("click", (e) => {
+      if (!settingsPanel.contains(e.target) && !settingsBtn.contains(e.target) && !modelBadge.contains(e.target)) hideSettings();
     });
 
     // Provider change
@@ -434,20 +441,38 @@ export class AIAgent {
     // Context attach
     const attachBtn = this.container.querySelector("#ai-btn-attach");
     const contextMenu = this.container.querySelector("#ai-context-menu");
+    const hideContextMenu = () => {
+      if (contextMenu.matches(":popover-open")) contextMenu.hidePopover();
+      contextMenu.style.display = "none";
+      attachBtn.setAttribute("aria-expanded", "false");
+    };
     attachBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (contextMenu.style.display !== "none") return hideContextMenu();
+      hideSettings();
       const r = attachBtn.getBoundingClientRect();
-      contextMenu.style.cssText = `display:block;left:${r.left}px;top:${r.bottom + 4}px`;
+      contextMenu.style.display = "block";
+      contextMenu.showPopover?.();
+      const menu = contextMenu.getBoundingClientRect();
+      contextMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.width - 8)) + "px";
+      contextMenu.style.top = Math.max(8, r.top - menu.height - 8) + "px";
+      attachBtn.setAttribute("aria-expanded", "true");
     });
     this.container.querySelectorAll(".ai-context-item").forEach((item) =>
       item.addEventListener("click", () => {
         this.attachContext(item.dataset.context);
-        contextMenu.style.display = "none";
+        hideContextMenu();
       }),
     );
     document.addEventListener("click", (e) => {
-      if (!contextMenu.contains(e.target) && e.target !== attachBtn)
-        contextMenu.style.display = "none";
+      if (!contextMenu.contains(e.target) && !attachBtn.contains(e.target))
+        hideContextMenu();
+    });
+    this.container.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        hideContextMenu();
+        hideSettings();
+      }
     });
 
     // Suggestion buttons
@@ -499,14 +524,18 @@ export class AIAgent {
     this.activeTab = tab;
     this.container
       .querySelectorAll(".ai-tab")
-      .forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
+      .forEach((t) => {
+        const active = t.dataset.tab === tab;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-pressed", String(active));
+      });
     const chatView = this.container.querySelector("#ai-chat-view");
     const historyView = this.container.querySelector("#ai-history-view");
     const floatInput = this.container.querySelector("#ai-floating-input");
 
     if (tab === "history") {
       chatView.style.display = "none";
-      historyView.style.display = "block";
+      historyView.style.display = "flex";
       floatInput.style.display = "none";
       this.container.querySelector("#ai-history-list").innerHTML =
         this.renderHistoryList();
@@ -650,15 +679,16 @@ export class AIAgent {
     }
 
     const labels = {
-      file: `📄 ${this.pendingContext.file?.split(/[\\/]/).pop()}`,
-      selection: `✂️ Selección de ${this.pendingContext.file?.split(/[\\/]/).pop()}`,
-      project: `📁 Proyecto: ${this.pendingContext.folder?.split(/[\\/]/).pop()}`,
+      file: this.pendingContext.file?.split(/[\\/]/).pop(),
+      selection: `Selección de ${this.pendingContext.file?.split(/[\\/]/).pop()}`,
+      project: `Proyecto: ${this.pendingContext.folder?.split(/[\\/]/).pop()}`,
     };
     bar.style.display = "block";
     chips.innerHTML = `
       <div class="ai-context-chip">
-        <span>${labels[this.pendingContext.type] || "Contexto"}</span>
-        <button class="ai-chip-remove">×</button>
+        ${icon(this.pendingContext.type === "project" ? "folder" : "file", 13)}
+        <span>${escapeHtml(labels[this.pendingContext.type] || "Contexto")}</span>
+        <button class="ai-chip-remove" aria-label="Quitar contexto">${icon("close", 12)}</button>
       </div>`;
     chips.querySelector(".ai-chip-remove").addEventListener("click", () => {
       this.pendingContext = null;
@@ -2083,7 +2113,7 @@ HERRAMIENTAS DISPONIBLES
 
     const el = document.createElement("div");
     el.className = "ai-file-diff";
-    el.innerHTML = `<div class="ai-file-diff-name">📄 ${escapeHtml(filename)}</div>${html}`;
+    el.innerHTML = `<div class="ai-file-diff-name">${icon("file", 13)} ${escapeHtml(filename)}</div>${html}`;
     stepEl.appendChild(el);
     this.scrollToBottom();
   }
@@ -2125,7 +2155,7 @@ HERRAMIENTAS DISPONIBLES
 
     const el = document.createElement("div");
     el.className = "ai-file-diff";
-    el.innerHTML = `<div class="ai-file-diff-name">📄 ${escapeHtml(filename)}</div>${html}`;
+    el.innerHTML = `<div class="ai-file-diff-name">${icon("file", 13)} ${escapeHtml(filename)}</div>${html}`;
     stepEl.appendChild(el);
     this.scrollToBottom();
   }
@@ -2193,16 +2223,16 @@ HERRAMIENTAS DISPONIBLES
   requestConfirmation(tool, params, message) {
     return new Promise((resolve) => {
       const icons = {
-        delete_file: "🗑️",
-        delete_directory: "🗑️",
-        run_command: "⚡",
-        move_file: "↔️",
+        delete_file: icon("trash"),
+        delete_directory: icon("trash"),
+        run_command: icon("terminal"),
+        move_file: icon("arrowRight"),
       };
 
       // Status bar
       const statusEl = this.container.querySelector("#ai-status");
       if (statusEl) {
-        statusEl.innerHTML = `<span class="ai-status-dot ai-status-dot--warn"></span>⬇ Confirma la acción abajo`;
+        statusEl.innerHTML = `<span class="ai-status-dot ai-status-dot--warn"></span>Confirma la acción para continuar`;
       }
 
       // 1) Tarjeta dentro del chat (para el historial visual)
@@ -2212,7 +2242,7 @@ HERRAMIENTAS DISPONIBLES
         ghost.className = "ai-confirm-card";
         ghost.innerHTML = `
           <div class="ai-confirm-header">
-            <span class="ai-confirm-icon">${icons[tool] || "⚠️"}</span>
+            <span class="ai-confirm-icon">${icons[tool] || icon("settings")}</span>
             <span class="ai-confirm-title">Acción requerida</span>
           </div>
           <div class="ai-confirm-message">${escapeHtml(message)}</div>
@@ -2231,13 +2261,13 @@ HERRAMIENTAS DISPONIBLES
       el.className = "ai-confirm-overlay-card ai-confirm-card--active";
       el.innerHTML = `
         <div class="ai-confirm-header">
-          <span class="ai-confirm-icon">${icons[tool] || "⚠️"}</span>
+          <span class="ai-confirm-icon">${icons[tool] || icon("settings")}</span>
           <span class="ai-confirm-title">El agente necesita tu permiso</span>
         </div>
         <div class="ai-confirm-message">${escapeHtml(message)}</div>
         <div class="ai-confirm-actions">
-          <button class="ai-confirm-btn ai-confirm-allow" type="button">✓ Permitir</button>
-          <button class="ai-confirm-btn ai-confirm-deny"  type="button">✗ Cancelar</button>
+          <button class="ai-confirm-btn ai-confirm-allow" type="button">Permitir</button>
+          <button class="ai-confirm-btn ai-confirm-deny"  type="button">Cancelar</button>
         </div>
       `;
       host.appendChild(el);
@@ -2772,7 +2802,7 @@ HERRAMIENTAS DISPONIBLES
     } else {
       el.innerHTML = `
         <div class="ai-msg-header">
-          <div class="ai-msg-avatar">✦</div>
+          <div class="ai-msg-avatar">${icon("sparkles", 14)}</div>
           <span class="ai-msg-role">Nova AI</span>
         </div>
         <div class="ai-msg-bubble">
@@ -3292,7 +3322,12 @@ HERRAMIENTAS DISPONIBLES
 
   updateBadge() {
     const badge = this.container.querySelector("#ai-model-badge");
-    if (badge) badge.textContent = this.activeModel;
+    if (badge) {
+      badge.textContent = this.activeModel;
+      badge.title = `Modelo: ${this.activeModel}. Cambiar modelo`;
+      badge.setAttribute("aria-label", `Cambiar modelo. Modelo actual: ${this.activeModel}`);
+    }
+    this.state.emit('aiModelChanged', this.activeModel);
   }
 
   setupInlineCompletions() {
@@ -3628,7 +3663,7 @@ HERRAMIENTAS DISPONIBLES
     bar.className = "editor-diff-bar";
     bar.innerHTML = `
       <div class="editor-diff-bar-info">
-        <span class="editor-diff-bar-file">✦ ${escapeHtml(filename)}</span>
+        <span class="editor-diff-bar-file">${icon("file", 14)} ${escapeHtml(filename)}</span>
         <span class="editor-diff-stat-add">+${added}</span>
         <span class="editor-diff-stat-del">−${removed}</span>
       </div>

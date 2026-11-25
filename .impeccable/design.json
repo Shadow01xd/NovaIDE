@@ -1,0 +1,1122 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-25T22:03:33.264Z",
+  "title": "Design System: NVCode",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Ice Blue",
+        "canonical": "#8ab4ff",
+        "tonalRamp": [
+          "oklch(15% 0.11745 261.56)",
+          "oklch(25% 0.11745 261.56)",
+          "oklch(35% 0.11745 261.56)",
+          "oklch(47% 0.11745 261.56)",
+          "oklch(60% 0.11745 261.56)",
+          "oklch(73% 0.11745 261.56)",
+          "oklch(85% 0.11745 261.56)",
+          "oklch(95% 0.11745 261.56)"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Accent Hover",
+        "canonical": "#adcaff",
+        "tonalRamp": [
+          "oklch(15% 0.08112 262.32)",
+          "oklch(25% 0.08112 262.32)",
+          "oklch(35% 0.08112 262.32)",
+          "oklch(47% 0.08112 262.32)",
+          "oklch(60% 0.08112 262.32)",
+          "oklch(73% 0.08112 262.32)",
+          "oklch(85% 0.08112 262.32)",
+          "oklch(95% 0.08112 262.32)"
+        ]
+      },
+      "accent-light": {
+        "role": "primary",
+        "displayName": "Accent Light",
+        "canonical": "#b8d2ff",
+        "tonalRamp": [
+          "oklch(15% 0.06894 261.35)",
+          "oklch(25% 0.06894 261.35)",
+          "oklch(35% 0.06894 261.35)",
+          "oklch(47% 0.06894 261.35)",
+          "oklch(60% 0.06894 261.35)",
+          "oklch(73% 0.06894 261.35)",
+          "oklch(85% 0.06894 261.35)",
+          "oklch(95% 0.06894 261.35)"
+        ]
+      },
+      "editor-bg": {
+        "role": "neutral",
+        "displayName": "Midnight Reading Plane",
+        "canonical": "#101722",
+        "tonalRamp": [
+          "oklch(15% 0.02457 259.26)",
+          "oklch(25% 0.02457 259.26)",
+          "oklch(35% 0.02457 259.26)",
+          "oklch(47% 0.02457 259.26)",
+          "oklch(60% 0.02457 259.26)",
+          "oklch(73% 0.02457 259.26)",
+          "oklch(85% 0.02457 259.26)",
+          "oklch(95% 0.02457 259.26)"
+        ]
+      },
+      "editor-fg": {
+        "role": "neutral",
+        "displayName": "Code Foreground",
+        "canonical": "#e0e8f5",
+        "tonalRamp": [
+          "oklch(15% 0.01962 260.17)",
+          "oklch(25% 0.01962 260.17)",
+          "oklch(35% 0.01962 260.17)",
+          "oklch(47% 0.01962 260.17)",
+          "oklch(60% 0.01962 260.17)",
+          "oklch(73% 0.01962 260.17)",
+          "oklch(85% 0.01962 260.17)",
+          "oklch(95% 0.01962 260.17)"
+        ]
+      },
+      "editor-line-highlight": {
+        "role": "neutral",
+        "displayName": "Editor Line Highlight",
+        "canonical": "#172131",
+        "tonalRamp": [
+          "oklch(15% 0.03392 259.58)",
+          "oklch(25% 0.03392 259.58)",
+          "oklch(35% 0.03392 259.58)",
+          "oklch(47% 0.03392 259.58)",
+          "oklch(60% 0.03392 259.58)",
+          "oklch(73% 0.03392 259.58)",
+          "oklch(85% 0.03392 259.58)",
+          "oklch(95% 0.03392 259.58)"
+        ]
+      },
+      "editor-selection": {
+        "role": "neutral",
+        "displayName": "Editor Selection",
+        "canonical": "#294769",
+        "tonalRamp": [
+          "oklch(15% 0.06842 252.65)",
+          "oklch(25% 0.06842 252.65)",
+          "oklch(35% 0.06842 252.65)",
+          "oklch(47% 0.06842 252.65)",
+          "oklch(60% 0.06842 252.65)",
+          "oklch(73% 0.06842 252.65)",
+          "oklch(85% 0.06842 252.65)",
+          "oklch(95% 0.06842 252.65)"
+        ]
+      },
+      "editor-cursor": {
+        "role": "neutral",
+        "displayName": "Editor Cursor",
+        "canonical": "#a9c9ff",
+        "tonalRamp": [
+          "oklch(15% 0.08382 260.76)",
+          "oklch(25% 0.08382 260.76)",
+          "oklch(35% 0.08382 260.76)",
+          "oklch(47% 0.08382 260.76)",
+          "oklch(60% 0.08382 260.76)",
+          "oklch(73% 0.08382 260.76)",
+          "oklch(85% 0.08382 260.76)",
+          "oklch(95% 0.08382 260.76)"
+        ]
+      },
+      "ui-bg": {
+        "role": "neutral",
+        "displayName": "Smoked Slate",
+        "canonical": "#151e2c",
+        "tonalRamp": [
+          "oklch(15% 0.03025 259.04)",
+          "oklch(25% 0.03025 259.04)",
+          "oklch(35% 0.03025 259.04)",
+          "oklch(47% 0.03025 259.04)",
+          "oklch(60% 0.03025 259.04)",
+          "oklch(73% 0.03025 259.04)",
+          "oklch(85% 0.03025 259.04)",
+          "oklch(95% 0.03025 259.04)"
+        ]
+      },
+      "ui-bg-secondary": {
+        "role": "neutral",
+        "displayName": "Ui Bg Secondary",
+        "canonical": "#1c283a",
+        "tonalRamp": [
+          "oklch(15% 0.03756 258.30)",
+          "oklch(25% 0.03756 258.30)",
+          "oklch(35% 0.03756 258.30)",
+          "oklch(47% 0.03756 258.30)",
+          "oklch(60% 0.03756 258.30)",
+          "oklch(73% 0.03756 258.30)",
+          "oklch(85% 0.03756 258.30)",
+          "oklch(95% 0.03756 258.30)"
+        ]
+      },
+      "ui-bg-tertiary": {
+        "role": "neutral",
+        "displayName": "Ui Bg Tertiary",
+        "canonical": "#26364c",
+        "tonalRamp": [
+          "oklch(15% 0.04463 256.50)",
+          "oklch(25% 0.04463 256.50)",
+          "oklch(35% 0.04463 256.50)",
+          "oklch(47% 0.04463 256.50)",
+          "oklch(60% 0.04463 256.50)",
+          "oklch(73% 0.04463 256.50)",
+          "oklch(85% 0.04463 256.50)",
+          "oklch(95% 0.04463 256.50)"
+        ]
+      },
+      "ui-border": {
+        "role": "neutral",
+        "displayName": "Ui Border",
+        "canonical": "#2b384c",
+        "tonalRamp": [
+          "oklch(15% 0.03949 258.84)",
+          "oklch(25% 0.03949 258.84)",
+          "oklch(35% 0.03949 258.84)",
+          "oklch(47% 0.03949 258.84)",
+          "oklch(60% 0.03949 258.84)",
+          "oklch(73% 0.03949 258.84)",
+          "oklch(85% 0.03949 258.84)",
+          "oklch(95% 0.03949 258.84)"
+        ]
+      },
+      "ui-border-hover": {
+        "role": "neutral",
+        "displayName": "Ui Border Hover",
+        "canonical": "#526582",
+        "tonalRamp": [
+          "oklch(15% 0.05196 258.70)",
+          "oklch(25% 0.05196 258.70)",
+          "oklch(35% 0.05196 258.70)",
+          "oklch(47% 0.05196 258.70)",
+          "oklch(60% 0.05196 258.70)",
+          "oklch(73% 0.05196 258.70)",
+          "oklch(85% 0.05196 258.70)",
+          "oklch(95% 0.05196 258.70)"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Frosted Ink",
+        "canonical": "#e8eef8",
+        "tonalRamp": [
+          "oklch(15% 0.01493 260.73)",
+          "oklch(25% 0.01493 260.73)",
+          "oklch(35% 0.01493 260.73)",
+          "oklch(47% 0.01493 260.73)",
+          "oklch(60% 0.01493 260.73)",
+          "oklch(73% 0.01493 260.73)",
+          "oklch(85% 0.01493 260.73)",
+          "oklch(95% 0.01493 260.73)"
+        ]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "Text Secondary",
+        "canonical": "#a4b2c8",
+        "tonalRamp": [
+          "oklch(15% 0.03528 259.41)",
+          "oklch(25% 0.03528 259.41)",
+          "oklch(35% 0.03528 259.41)",
+          "oklch(47% 0.03528 259.41)",
+          "oklch(60% 0.03528 259.41)",
+          "oklch(73% 0.03528 259.41)",
+          "oklch(85% 0.03528 259.41)",
+          "oklch(95% 0.03528 259.41)"
+        ]
+      },
+      "text-tertiary": {
+        "role": "neutral",
+        "displayName": "Text Tertiary",
+        "canonical": "#93a2b9",
+        "tonalRamp": [
+          "oklch(15% 0.03775 258.86)",
+          "oklch(25% 0.03775 258.86)",
+          "oklch(35% 0.03775 258.86)",
+          "oklch(47% 0.03775 258.86)",
+          "oklch(60% 0.03775 258.86)",
+          "oklch(73% 0.03775 258.86)",
+          "oklch(85% 0.03775 258.86)",
+          "oklch(95% 0.03775 258.86)"
+        ]
+      },
+      "text-inverse": {
+        "role": "neutral",
+        "displayName": "Text Inverse",
+        "canonical": "#101a2b",
+        "tonalRamp": [
+          "oklch(15% 0.03671 260.60)",
+          "oklch(25% 0.03671 260.60)",
+          "oklch(35% 0.03671 260.60)",
+          "oklch(47% 0.03671 260.60)",
+          "oklch(60% 0.03671 260.60)",
+          "oklch(73% 0.03671 260.60)",
+          "oklch(85% 0.03671 260.60)",
+          "oklch(95% 0.03671 260.60)"
+        ]
+      },
+      "success": {
+        "role": "neutral",
+        "displayName": "Success",
+        "canonical": "#8ed8b5",
+        "tonalRamp": [
+          "oklch(15% 0.08929 163.17)",
+          "oklch(25% 0.08929 163.17)",
+          "oklch(35% 0.08929 163.17)",
+          "oklch(47% 0.08929 163.17)",
+          "oklch(60% 0.08929 163.17)",
+          "oklch(73% 0.08929 163.17)",
+          "oklch(85% 0.08929 163.17)",
+          "oklch(95% 0.08929 163.17)"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Warning",
+        "canonical": "#e7bf83",
+        "tonalRamp": [
+          "oklch(15% 0.08960 77.14)",
+          "oklch(25% 0.08960 77.14)",
+          "oklch(35% 0.08960 77.14)",
+          "oklch(47% 0.08960 77.14)",
+          "oklch(60% 0.08960 77.14)",
+          "oklch(73% 0.08960 77.14)",
+          "oklch(85% 0.08960 77.14)",
+          "oklch(95% 0.08960 77.14)"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "Error",
+        "canonical": "#f49da5",
+        "tonalRamp": [
+          "oklch(15% 0.10432 13.75)",
+          "oklch(25% 0.10432 13.75)",
+          "oklch(35% 0.10432 13.75)",
+          "oklch(47% 0.10432 13.75)",
+          "oklch(60% 0.10432 13.75)",
+          "oklch(73% 0.10432 13.75)",
+          "oklch(85% 0.10432 13.75)",
+          "oklch(95% 0.10432 13.75)"
+        ]
+      },
+      "sidebar-item-hover": {
+        "role": "neutral",
+        "displayName": "Sidebar Item Hover",
+        "canonical": "#1f2c40",
+        "tonalRamp": [
+          "oklch(15% 0.04093 258.80)",
+          "oklch(25% 0.04093 258.80)",
+          "oklch(35% 0.04093 258.80)",
+          "oklch(47% 0.04093 258.80)",
+          "oklch(60% 0.04093 258.80)",
+          "oklch(73% 0.04093 258.80)",
+          "oklch(85% 0.04093 258.80)",
+          "oklch(95% 0.04093 258.80)"
+        ]
+      },
+      "sidebar-item-active": {
+        "role": "neutral",
+        "displayName": "Sidebar Item Active",
+        "canonical": "#253c5a",
+        "tonalRamp": [
+          "oklch(15% 0.06015 255.53)",
+          "oklch(25% 0.06015 255.53)",
+          "oklch(35% 0.06015 255.53)",
+          "oklch(47% 0.06015 255.53)",
+          "oklch(60% 0.06015 255.53)",
+          "oklch(73% 0.06015 255.53)",
+          "oklch(85% 0.06015 255.53)",
+          "oklch(95% 0.06015 255.53)"
+        ]
+      },
+      "glass-panel": {
+        "role": "neutral",
+        "displayName": "Glass Panel",
+        "canonical": "color-mix(in srgb, var(--ui-bg) 82%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.03025 259.04)",
+          "oklch(25% 0.03025 259.04)",
+          "oklch(35% 0.03025 259.04)",
+          "oklch(47% 0.03025 259.04)",
+          "oklch(60% 0.03025 259.04)",
+          "oklch(73% 0.03025 259.04)",
+          "oklch(85% 0.03025 259.04)",
+          "oklch(95% 0.03025 259.04)"
+        ]
+      },
+      "glass-border": {
+        "role": "neutral",
+        "displayName": "Glass Border",
+        "canonical": "color-mix(in srgb, var(--text-primary) 12%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.01493 260.73)",
+          "oklch(25% 0.01493 260.73)",
+          "oklch(35% 0.01493 260.73)",
+          "oklch(47% 0.01493 260.73)",
+          "oklch(60% 0.01493 260.73)",
+          "oklch(73% 0.01493 260.73)",
+          "oklch(85% 0.01493 260.73)",
+          "oklch(95% 0.01493 260.73)"
+        ]
+      },
+      "glass-highlight": {
+        "role": "neutral",
+        "displayName": "Glass Highlight",
+        "canonical": "color-mix(in srgb, var(--text-primary) 8%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.01493 260.73)",
+          "oklch(25% 0.01493 260.73)",
+          "oklch(35% 0.01493 260.73)",
+          "oklch(47% 0.01493 260.73)",
+          "oklch(60% 0.01493 260.73)",
+          "oklch(73% 0.01493 260.73)",
+          "oklch(85% 0.01493 260.73)",
+          "oklch(95% 0.01493 260.73)"
+        ]
+      },
+      "surface-hover": {
+        "role": "neutral",
+        "displayName": "Surface Hover",
+        "canonical": "color-mix(in srgb, var(--text-primary) 6%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.01493 260.73)",
+          "oklch(25% 0.01493 260.73)",
+          "oklch(35% 0.01493 260.73)",
+          "oklch(47% 0.01493 260.73)",
+          "oklch(60% 0.01493 260.73)",
+          "oklch(73% 0.01493 260.73)",
+          "oklch(85% 0.01493 260.73)",
+          "oklch(95% 0.01493 260.73)"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "Accent Soft",
+        "canonical": "color-mix(in srgb, var(--accent) 12%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.11745 261.56)",
+          "oklch(25% 0.11745 261.56)",
+          "oklch(35% 0.11745 261.56)",
+          "oklch(47% 0.11745 261.56)",
+          "oklch(60% 0.11745 261.56)",
+          "oklch(73% 0.11745 261.56)",
+          "oklch(85% 0.11745 261.56)",
+          "oklch(95% 0.11745 261.56)"
+        ]
+      },
+      "control-bg": {
+        "role": "neutral",
+        "displayName": "Control Bg",
+        "canonical": "color-mix(in srgb, var(--editor-bg) 65%, transparent)",
+        "tonalRamp": [
+          "oklch(15% 0.02457 259.26)",
+          "oklch(25% 0.02457 259.26)",
+          "oklch(35% 0.02457 259.26)",
+          "oklch(47% 0.02457 259.26)",
+          "oklch(60% 0.02457 259.26)",
+          "oklch(73% 0.02457 259.26)",
+          "oklch(85% 0.02457 259.26)",
+          "oklch(95% 0.02457 259.26)"
+        ]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "Deep Ice Blue",
+        "canonical": "#285da8",
+        "tonalRamp": [
+          "oklch(15% 0.13299 257.69)",
+          "oklch(25% 0.13299 257.69)",
+          "oklch(35% 0.13299 257.69)",
+          "oklch(47% 0.13299 257.69)",
+          "oklch(60% 0.13299 257.69)",
+          "oklch(73% 0.13299 257.69)",
+          "oklch(85% 0.13299 257.69)",
+          "oklch(95% 0.13299 257.69)"
+        ]
+      },
+      "light-accent-hover": {
+        "role": "primary",
+        "displayName": "Light Accent Hover",
+        "canonical": "#204d8e",
+        "tonalRamp": [
+          "oklch(15% 0.11853 258.01)",
+          "oklch(25% 0.11853 258.01)",
+          "oklch(35% 0.11853 258.01)",
+          "oklch(47% 0.11853 258.01)",
+          "oklch(60% 0.11853 258.01)",
+          "oklch(73% 0.11853 258.01)",
+          "oklch(85% 0.11853 258.01)",
+          "oklch(95% 0.11853 258.01)"
+        ]
+      },
+      "light-accent-light": {
+        "role": "primary",
+        "displayName": "Light Accent Light",
+        "canonical": "#346bb8",
+        "tonalRamp": [
+          "oklch(15% 0.13460 257.34)",
+          "oklch(25% 0.13460 257.34)",
+          "oklch(35% 0.13460 257.34)",
+          "oklch(47% 0.13460 257.34)",
+          "oklch(60% 0.13460 257.34)",
+          "oklch(73% 0.13460 257.34)",
+          "oklch(85% 0.13460 257.34)",
+          "oklch(95% 0.13460 257.34)"
+        ]
+      },
+      "light-editor-bg": {
+        "role": "neutral",
+        "displayName": "Pale Crystal Reading Plane",
+        "canonical": "#f9fbff",
+        "tonalRamp": [
+          "oklch(15% 0.00572 264.53)",
+          "oklch(25% 0.00572 264.53)",
+          "oklch(35% 0.00572 264.53)",
+          "oklch(47% 0.00572 264.53)",
+          "oklch(60% 0.00572 264.53)",
+          "oklch(73% 0.00572 264.53)",
+          "oklch(85% 0.00572 264.53)",
+          "oklch(95% 0.00572 264.53)"
+        ]
+      },
+      "light-editor-fg": {
+        "role": "neutral",
+        "displayName": "Light Editor Fg",
+        "canonical": "#253247",
+        "tonalRamp": [
+          "oklch(15% 0.04180 259.78)",
+          "oklch(25% 0.04180 259.78)",
+          "oklch(35% 0.04180 259.78)",
+          "oklch(47% 0.04180 259.78)",
+          "oklch(60% 0.04180 259.78)",
+          "oklch(73% 0.04180 259.78)",
+          "oklch(85% 0.04180 259.78)",
+          "oklch(95% 0.04180 259.78)"
+        ]
+      },
+      "light-editor-line-highlight": {
+        "role": "neutral",
+        "displayName": "Light Editor Line Highlight",
+        "canonical": "#edf2fa",
+        "tonalRamp": [
+          "oklch(15% 0.01199 259.82)",
+          "oklch(25% 0.01199 259.82)",
+          "oklch(35% 0.01199 259.82)",
+          "oklch(47% 0.01199 259.82)",
+          "oklch(60% 0.01199 259.82)",
+          "oklch(73% 0.01199 259.82)",
+          "oklch(85% 0.01199 259.82)",
+          "oklch(95% 0.01199 259.82)"
+        ]
+      },
+      "light-editor-selection": {
+        "role": "neutral",
+        "displayName": "Light Editor Selection",
+        "canonical": "#c6dbfa",
+        "tonalRamp": [
+          "oklch(15% 0.04850 258.01)",
+          "oklch(25% 0.04850 258.01)",
+          "oklch(35% 0.04850 258.01)",
+          "oklch(47% 0.04850 258.01)",
+          "oklch(60% 0.04850 258.01)",
+          "oklch(73% 0.04850 258.01)",
+          "oklch(85% 0.04850 258.01)",
+          "oklch(95% 0.04850 258.01)"
+        ]
+      },
+      "light-ui-bg": {
+        "role": "neutral",
+        "displayName": "Pale Crystal Chrome",
+        "canonical": "#eaf0f9",
+        "tonalRamp": [
+          "oklch(15% 0.01371 258.35)",
+          "oklch(25% 0.01371 258.35)",
+          "oklch(35% 0.01371 258.35)",
+          "oklch(47% 0.01371 258.35)",
+          "oklch(60% 0.01371 258.35)",
+          "oklch(73% 0.01371 258.35)",
+          "oklch(85% 0.01371 258.35)",
+          "oklch(95% 0.01371 258.35)"
+        ]
+      },
+      "light-ui-bg-secondary": {
+        "role": "neutral",
+        "displayName": "Light Ui Bg Secondary",
+        "canonical": "#e0e8f4",
+        "tonalRamp": [
+          "oklch(15% 0.01841 258.35)",
+          "oklch(25% 0.01841 258.35)",
+          "oklch(35% 0.01841 258.35)",
+          "oklch(47% 0.01841 258.35)",
+          "oklch(60% 0.01841 258.35)",
+          "oklch(73% 0.01841 258.35)",
+          "oklch(85% 0.01841 258.35)",
+          "oklch(95% 0.01841 258.35)"
+        ]
+      },
+      "light-ui-bg-tertiary": {
+        "role": "neutral",
+        "displayName": "Light Ui Bg Tertiary",
+        "canonical": "#d4dfef",
+        "tonalRamp": [
+          "oklch(15% 0.02494 257.65)",
+          "oklch(25% 0.02494 257.65)",
+          "oklch(35% 0.02494 257.65)",
+          "oklch(47% 0.02494 257.65)",
+          "oklch(60% 0.02494 257.65)",
+          "oklch(73% 0.02494 257.65)",
+          "oklch(85% 0.02494 257.65)",
+          "oklch(95% 0.02494 257.65)"
+        ]
+      },
+      "light-ui-border": {
+        "role": "neutral",
+        "displayName": "Light Ui Border",
+        "canonical": "#c6d2e3",
+        "tonalRamp": [
+          "oklch(15% 0.02699 257.03)",
+          "oklch(25% 0.02699 257.03)",
+          "oklch(35% 0.02699 257.03)",
+          "oklch(47% 0.02699 257.03)",
+          "oklch(60% 0.02699 257.03)",
+          "oklch(73% 0.02699 257.03)",
+          "oklch(85% 0.02699 257.03)",
+          "oklch(95% 0.02699 257.03)"
+        ]
+      },
+      "light-ui-border-hover": {
+        "role": "neutral",
+        "displayName": "Light Ui Border Hover",
+        "canonical": "#879bb7",
+        "tonalRamp": [
+          "oklch(15% 0.04731 256.81)",
+          "oklch(25% 0.04731 256.81)",
+          "oklch(35% 0.04731 256.81)",
+          "oklch(47% 0.04731 256.81)",
+          "oklch(60% 0.04731 256.81)",
+          "oklch(73% 0.04731 256.81)",
+          "oklch(85% 0.04731 256.81)",
+          "oklch(95% 0.04731 256.81)"
+        ]
+      },
+      "light-text-secondary": {
+        "role": "neutral",
+        "displayName": "Light Text Secondary",
+        "canonical": "#4d607b",
+        "tonalRamp": [
+          "oklch(15% 0.04954 257.17)",
+          "oklch(25% 0.04954 257.17)",
+          "oklch(35% 0.04954 257.17)",
+          "oklch(47% 0.04954 257.17)",
+          "oklch(60% 0.04954 257.17)",
+          "oklch(73% 0.04954 257.17)",
+          "oklch(85% 0.04954 257.17)",
+          "oklch(95% 0.04954 257.17)"
+        ]
+      },
+      "light-text-tertiary": {
+        "role": "neutral",
+        "displayName": "Light Text Tertiary",
+        "canonical": "#586a83",
+        "tonalRamp": [
+          "oklch(15% 0.04533 256.65)",
+          "oklch(25% 0.04533 256.65)",
+          "oklch(35% 0.04533 256.65)",
+          "oklch(47% 0.04533 256.65)",
+          "oklch(60% 0.04533 256.65)",
+          "oklch(73% 0.04533 256.65)",
+          "oklch(85% 0.04533 256.65)",
+          "oklch(95% 0.04533 256.65)"
+        ]
+      },
+      "light-text-inverse": {
+        "role": "neutral",
+        "displayName": "Light Text Inverse",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "light-success": {
+        "role": "neutral",
+        "displayName": "Light Success",
+        "canonical": "#267153",
+        "tonalRamp": [
+          "oklch(15% 0.08846 163.21)",
+          "oklch(25% 0.08846 163.21)",
+          "oklch(35% 0.08846 163.21)",
+          "oklch(47% 0.08846 163.21)",
+          "oklch(60% 0.08846 163.21)",
+          "oklch(73% 0.08846 163.21)",
+          "oklch(85% 0.08846 163.21)",
+          "oklch(95% 0.08846 163.21)"
+        ]
+      },
+      "light-warning": {
+        "role": "neutral",
+        "displayName": "Light Warning",
+        "canonical": "#8a5c16",
+        "tonalRamp": [
+          "oklch(15% 0.10071 72.03)",
+          "oklch(25% 0.10071 72.03)",
+          "oklch(35% 0.10071 72.03)",
+          "oklch(47% 0.10071 72.03)",
+          "oklch(60% 0.10071 72.03)",
+          "oklch(73% 0.10071 72.03)",
+          "oklch(85% 0.10071 72.03)",
+          "oklch(95% 0.10071 72.03)"
+        ]
+      },
+      "light-error": {
+        "role": "neutral",
+        "displayName": "Light Error",
+        "canonical": "#af3443",
+        "tonalRamp": [
+          "oklch(15% 0.15840 17.97)",
+          "oklch(25% 0.15840 17.97)",
+          "oklch(35% 0.15840 17.97)",
+          "oklch(47% 0.15840 17.97)",
+          "oklch(60% 0.15840 17.97)",
+          "oklch(73% 0.15840 17.97)",
+          "oklch(85% 0.15840 17.97)",
+          "oklch(95% 0.15840 17.97)"
+        ]
+      },
+      "light-sidebar-item-hover": {
+        "role": "neutral",
+        "displayName": "Light Sidebar Item Hover",
+        "canonical": "#dde7f6",
+        "tonalRamp": [
+          "oklch(15% 0.02306 258.36)",
+          "oklch(25% 0.02306 258.36)",
+          "oklch(35% 0.02306 258.36)",
+          "oklch(47% 0.02306 258.36)",
+          "oklch(60% 0.02306 258.36)",
+          "oklch(73% 0.02306 258.36)",
+          "oklch(85% 0.02306 258.36)",
+          "oklch(95% 0.02306 258.36)"
+        ]
+      },
+      "light-sidebar-item-active": {
+        "role": "neutral",
+        "displayName": "Light Sidebar Item Active",
+        "canonical": "#cbdcf5",
+        "tonalRamp": [
+          "oklch(15% 0.03907 257.92)",
+          "oklch(25% 0.03907 257.92)",
+          "oklch(35% 0.03907 257.92)",
+          "oklch(47% 0.03907 257.92)",
+          "oklch(60% 0.03907 257.92)",
+          "oklch(73% 0.03907 257.92)",
+          "oklch(85% 0.03907 257.92)",
+          "oklch(95% 0.03907 257.92)"
+        ]
+      },
+      "contrast-bg": {
+        "role": "neutral",
+        "displayName": "Contrast Black",
+        "canonical": "#000",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "contrast-text": {
+        "role": "neutral",
+        "displayName": "Contrast Yellow",
+        "canonical": "#ffff00",
+        "tonalRamp": [
+          "oklch(15% 0.21101 109.77)",
+          "oklch(25% 0.21101 109.77)",
+          "oklch(35% 0.21101 109.77)",
+          "oklch(47% 0.21101 109.77)",
+          "oklch(60% 0.21101 109.77)",
+          "oklch(73% 0.21101 109.77)",
+          "oklch(85% 0.21101 109.77)",
+          "oklch(95% 0.21101 109.77)"
+        ]
+      },
+      "contrast-secondary": {
+        "role": "neutral",
+        "displayName": "Contrast Secondary",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "contrast-tertiary": {
+        "role": "neutral",
+        "displayName": "Contrast Tertiary",
+        "canonical": "#ccc",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "contrast-raised": {
+        "role": "neutral",
+        "displayName": "Contrast Raised",
+        "canonical": "#1a1a1a",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "contrast-ui-tertiary": {
+        "role": "neutral",
+        "displayName": "Contrast Ui Tertiary",
+        "canonical": "#333",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(25% 0.00000 0.00)",
+          "oklch(35% 0.00000 0.00)",
+          "oklch(47% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(73% 0.00000 0.00)",
+          "oklch(85% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "contrast-accent": {
+        "role": "primary",
+        "displayName": "Contrast Accent",
+        "canonical": "#1e90ff",
+        "tonalRamp": [
+          "oklch(15% 0.19012 253.21)",
+          "oklch(25% 0.19012 253.21)",
+          "oklch(35% 0.19012 253.21)",
+          "oklch(47% 0.19012 253.21)",
+          "oklch(60% 0.19012 253.21)",
+          "oklch(73% 0.19012 253.21)",
+          "oklch(85% 0.19012 253.21)",
+          "oklch(95% 0.19012 253.21)"
+        ]
+      },
+      "contrast-accent-hover": {
+        "role": "primary",
+        "displayName": "Contrast Accent Hover",
+        "canonical": "#69b7ff",
+        "tonalRamp": [
+          "oklch(15% 0.12984 248.12)",
+          "oklch(25% 0.12984 248.12)",
+          "oklch(35% 0.12984 248.12)",
+          "oklch(47% 0.12984 248.12)",
+          "oklch(60% 0.12984 248.12)",
+          "oklch(73% 0.12984 248.12)",
+          "oklch(85% 0.12984 248.12)",
+          "oklch(95% 0.12984 248.12)"
+        ]
+      },
+      "contrast-accent-soft": {
+        "role": "primary",
+        "displayName": "Contrast Accent Soft",
+        "canonical": "#132b45",
+        "tonalRamp": [
+          "oklch(15% 0.05677 252.09)",
+          "oklch(25% 0.05677 252.09)",
+          "oklch(35% 0.05677 252.09)",
+          "oklch(47% 0.05677 252.09)",
+          "oklch(60% 0.05677 252.09)",
+          "oklch(73% 0.05677 252.09)",
+          "oklch(85% 0.05677 252.09)",
+          "oklch(95% 0.05677 252.09)"
+        ]
+      },
+      "contrast-success": {
+        "role": "neutral",
+        "displayName": "Contrast Success",
+        "canonical": "#00ff00",
+        "tonalRamp": [
+          "oklch(15% 0.29483 142.50)",
+          "oklch(25% 0.29483 142.50)",
+          "oklch(35% 0.29483 142.50)",
+          "oklch(47% 0.29483 142.50)",
+          "oklch(60% 0.29483 142.50)",
+          "oklch(73% 0.29483 142.50)",
+          "oklch(85% 0.29483 142.50)",
+          "oklch(95% 0.29483 142.50)"
+        ]
+      },
+      "contrast-warning": {
+        "role": "neutral",
+        "displayName": "Contrast Warning",
+        "canonical": "#ffa500",
+        "tonalRamp": [
+          "oklch(15% 0.17103 70.67)",
+          "oklch(25% 0.17103 70.67)",
+          "oklch(35% 0.17103 70.67)",
+          "oklch(47% 0.17103 70.67)",
+          "oklch(60% 0.17103 70.67)",
+          "oklch(73% 0.17103 70.67)",
+          "oklch(85% 0.17103 70.67)",
+          "oklch(95% 0.17103 70.67)"
+        ]
+      },
+      "contrast-error": {
+        "role": "neutral",
+        "displayName": "Contrast Error",
+        "canonical": "#ff8080",
+        "tonalRamp": [
+          "oklch(15% 0.15501 21.50)",
+          "oklch(25% 0.15501 21.50)",
+          "oklch(35% 0.15501 21.50)",
+          "oklch(47% 0.15501 21.50)",
+          "oklch(60% 0.15501 21.50)",
+          "oklch(73% 0.15501 21.50)",
+          "oklch(85% 0.15501 21.50)",
+          "oklch(95% 0.15501 21.50)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Welcome product title; scales down in medium and compact layouts."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Welcome supporting heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Assistant welcome headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Assistant message and explanatory reading text."
+      },
+      "body-base": {
+        "displayName": "Body Base",
+        "purpose": "Base renderer typography and welcome descriptions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Compact section headers and control labels."
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Status bar, model, token and history details."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Code blocks and code data; uses the shared mono stack."
+      },
+      "terminal": {
+        "displayName": "Terminal",
+        "purpose": "xterm output with its explicit font order, size and leading."
+      }
+    },
+    "shadows": [
+      {
+        "name": "glass-inset",
+        "value": "inset 0 1px 0 var(--glass-highlight)",
+        "purpose": "Faint upper reflection on persistent panel shells."
+      },
+      {
+        "name": "popover",
+        "value": "0 16px 48px #0005",
+        "purpose": "Structural depth beneath temporary menus, theme selection, history and assistant settings."
+      },
+      {
+        "name": "welcome-refraction",
+        "value": "inset 0 1px 0 color-mix(in srgb, var(--text-primary) 16%, transparent), 0 12px 28px #0002",
+        "purpose": "Contained highlight and depth on the welcome identity monogram."
+      },
+      {
+        "name": "compact-sidebar-overlay",
+        "value": "12px 0 32px rgb(0 0 0 / 28%)",
+        "purpose": "Separation for the opened compact sidebar panel."
+      }
+    ],
+    "motion": [
+      {
+        "name": "transition-fast",
+        "value": "150ms ease-out",
+        "purpose": "Short color and border state changes."
+      },
+      {
+        "name": "transition-normal",
+        "value": "180ms ease-out",
+        "purpose": "Available normal transition token in the shared material system."
+      },
+      {
+        "name": "rail-state",
+        "value": "160ms ease",
+        "purpose": "Navigation rail background and foreground changes."
+      },
+      {
+        "name": "reduced-motion",
+        "value": ".01ms",
+        "purpose": "Reduced motion media query caps transitions and animations, with one animation iteration and automatic scrolling."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "status-compact",
+        "value": "1200px"
+      },
+      {
+        "name": "workbench-medium",
+        "value": "1100px"
+      },
+      {
+        "name": "workbench-compact",
+        "value": "768px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Welcome Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The filled accent action used to open a project from the welcome surface.",
+      "html": "<button class=\"ds-button ds-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z\"/></svg><span>Abrir carpeta</span></button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:40px;padding:0 14px;border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:8px;font:500 12px var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out;}.ds-button:disabled{opacity:.45;cursor:not-allowed;}.ds-button:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-button{transition-duration:.01ms;}}.ds-primary{background:var(--accent,#8ab4ff);border-color:transparent;color:var(--text-inverse,#101a2b);font-weight:600;}.ds-primary:hover{background:var(--accent-hover,#adcaff);border-color:transparent;}"
+    },
+    {
+      "name": "Secondary Welcome Action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A quiet companion action with a fine glass boundary.",
+      "html": "<button class=\"ds-button ds-secondary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6ZM14 3v6h6M12 12v6m-3-3h6\"/></svg><span>Nuevo archivo</span></button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:40px;padding:0 14px;border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:8px;font:500 12px var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out;}.ds-button:disabled{opacity:.45;cursor:not-allowed;}.ds-button:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-button{transition-duration:.01ms;}}.ds-secondary{background:var(--control-bg,color-mix(in srgb,#101722 65%,transparent));color:var(--text-primary,#e8eef8);}.ds-secondary:hover{background:var(--surface-hover,color-mix(in srgb,#e8eef8 6%,transparent));border-color:var(--ui-border-hover,#526582);}"
+    },
+    {
+      "name": "Explorer Action",
+      "kind": "button",
+      "refersTo": "button-subtle",
+      "description": "A compact translucent accent action for the explorer empty state.",
+      "html": "<button class=\"ds-explorer-action\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z\"/></svg><span>Abrir carpeta</span></button>",
+      "css": ".ds-explorer-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:7px 12px;border:1px solid color-mix(in srgb,var(--accent,#8ab4ff) 26%,transparent);border-radius:7px;background:color-mix(in srgb,var(--accent,#8ab4ff) 14%,transparent);color:var(--accent,#8ab4ff);font:500 11px/1.4 var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);cursor:pointer;}.ds-explorer-action:hover{background:color-mix(in srgb,var(--accent,#8ab4ff) 22%,transparent);}.ds-explorer-action:disabled{opacity:.45;cursor:not-allowed;}.ds-explorer-action:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "A compact field with a theme aware control surface and accent focus border.",
+      "html": "<input class=\"ds-search\" type=\"search\" aria-label=\"Buscar en archivos\" placeholder=\"Buscar en archivos\">",
+      "css": ".ds-search{width:100%;min-height:32px;padding:7px 9px;background:var(--control-bg,color-mix(in srgb,#101722 65%,transparent));border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:7px;color:var(--text-primary,#e8eef8);caret-color:var(--accent,#8ab4ff);font:12px/1.5 var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);}.ds-search::placeholder{color:var(--text-tertiary,#93a2b9);opacity:1;}.ds-search:focus{border-color:var(--accent,#8ab4ff);}.ds-search:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}"
+    },
+    {
+      "name": "Active Rail Navigation",
+      "kind": "nav",
+      "refersTo": "nav-rail",
+      "description": "The selected explorer control in the persistent navigation rail.",
+      "html": "<nav aria-label=\"Paneles\"><button class=\"ds-rail\" aria-label=\"Explorador\" aria-pressed=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z\"/></svg></button></nav>",
+      "css": ".ds-rail{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:9px;color:var(--text-tertiary,#93a2b9);background:transparent;cursor:pointer;transition:background-color 160ms ease,color 160ms ease;}.ds-rail:hover{background:var(--ui-bg-secondary,#1c283a);color:var(--text-primary,#e8eef8);}.ds-rail[aria-pressed='true']{color:var(--accent,#8ab4ff);background:color-mix(in srgb,var(--accent,#8ab4ff) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent,#8ab4ff) 15%,transparent);}.ds-rail:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-rail{transition-duration:.01ms;}}"
+    },
+    {
+      "name": "Assistant Context Chip",
+      "kind": "chip",
+      "refersTo": "context-chip",
+      "description": "Attached file context with an explicit remove control and bounded label.",
+      "html": "<span class=\"ds-chip\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z\"/><path d=\"M14 3v6h6\"/></svg><span class=\"ds-chip-label\">main.js</span><button class=\"ds-chip-remove\" aria-label=\"Quitar main.js del contexto\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"m6 6 12 12M18 6 6 18\"/></svg></button></span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;background:var(--accent-soft,color-mix(in srgb,#8ab4ff 12%,transparent));border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:6px;color:var(--accent,#8ab4ff);font:10px var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);}.ds-chip-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.ds-chip-remove{display:inline-flex;align-items:center;padding:0;border:0;background:none;color:var(--text-tertiary,#93a2b9);cursor:pointer;transition:color 150ms;}.ds-chip-remove:hover{color:var(--error,#f49da5);}.ds-chip-remove:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-chip-remove{transition-duration:.01ms;}}"
+    },
+    {
+      "name": "Extension Result Row",
+      "kind": "card",
+      "refersTo": "extension-row",
+      "description": "A content sized extension list specimen; labels describe the pattern rather than a marketplace claim.",
+      "html": "<article class=\"ds-extension-row\" tabindex=\"0\" aria-label=\"Ejemplo de fila de extensión\"><span class=\"ds-extension-icon\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z\"/><path d=\"M14 3v6h6\"/></svg></span><div class=\"ds-extension-content\"><strong class=\"ds-extension-name\">Nombre de extensión</strong><span class=\"ds-extension-author\">Autor de la extensión</span><p class=\"ds-extension-description\">Descripción que se adapta al ancho del panel.</p></div></article>",
+      "css": ".ds-extension-row{display:flex;gap:9px;height:auto;min-height:min-content;padding:12px 10px;border:0;border-bottom:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:0;background:transparent;color:var(--text-primary,#e8eef8);font-family:var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);}.ds-extension-row:hover{background:var(--ui-bg-secondary,#1c283a);}.ds-extension-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:32px;color:var(--text-tertiary,#93a2b9);}.ds-extension-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;}.ds-extension-name{font-size:12px;font-weight:600;line-height:1.45;overflow-wrap:anywhere;}.ds-extension-author{font-size:10px;color:var(--text-tertiary,#93a2b9);}.ds-extension-description{display:-webkit-box;margin:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;font-size:10px;line-height:1.65;color:var(--text-secondary,#a4b2c8);}.ds-extension-row:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:-2px;}"
+    },
+    {
+      "name": "Active File Tab",
+      "kind": "nav",
+      "refersTo": "editor-tab",
+      "description": "A file tab joins the solid editor plane while keeping close available to keyboard users.",
+      "html": "<div class=\"ds-file-tab\" role=\"tab\" aria-selected=\"true\" tabindex=\"0\"><span class=\"ds-tab-icon\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z\"/><path d=\"M14 3v6h6\"/></svg></span><span>main.js</span><button class=\"ds-tab-close\" aria-label=\"Cerrar main.js\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"m6 6 12 12M18 6 6 18\"/></svg></button></div>",
+      "css": ".ds-file-tab{display:inline-flex;align-items:center;gap:8px;min-width:120px;max-width:220px;height:37px;padding:0 11px;border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-bottom:0;border-radius:7px 7px 0 0;background:var(--editor-bg,#101722);color:var(--text-primary,#e8eef8);font:12px var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);cursor:pointer;}.ds-file-tab:hover{color:var(--text-primary,#e8eef8);}.ds-tab-icon{display:inline-flex;color:var(--accent,#8ab4ff);}.ds-tab-close{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:3px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--text-tertiary,#93a2b9);cursor:pointer;}.ds-tab-close:hover{background:var(--ui-bg-secondary,#1c283a);color:var(--text-primary,#e8eef8);}.ds-file-tab:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}.ds-tab-close:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}"
+    },
+    {
+      "name": "Assistant Composer",
+      "kind": "custom",
+      "refersTo": "ai-composer",
+      "description": "An anchored multiline writing surface whose boundary carries focus.",
+      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" aria-label=\"Mensaje para el asistente\" placeholder=\"Escribe un mensaje\"></textarea><div class=\"ds-composer-actions\"><button class=\"ds-composer-send\" aria-label=\"Enviar mensaje\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 20V4m-6 6 6-6 6 6\"/></svg></button></div></div>",
+      "css": ".ds-composer{padding:11px 12px 9px;border:1px solid var(--glass-border,color-mix(in srgb,#e8eef8 12%,transparent));border-radius:13px;background:var(--control-bg,color-mix(in srgb,#101722 65%,transparent));transition:border-color 150ms ease,background-color 150ms ease;}.ds-composer:focus-within{border-color:var(--accent,#8ab4ff);}.ds-composer-text{display:block;width:100%;min-width:0;min-height:44px;padding:0;border:0;background:transparent;color:var(--text-primary,#e8eef8);caret-color:var(--accent,#8ab4ff);font:12px/1.65 var(--font-ui, 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif);resize:none;}.ds-composer-text::placeholder{color:var(--text-tertiary,#93a2b9);opacity:1;}.ds-composer-text:focus{outline:none;}.ds-composer-actions{display:flex;justify-content:flex-end;margin-top:8px;}.ds-composer-send{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:7px;background:var(--accent,#8ab4ff);color:var(--text-inverse,#101a2b);cursor:pointer;}.ds-composer-send:hover{filter:brightness(1.09);}.ds-composer-send:disabled{opacity:.45;cursor:not-allowed;}.ds-composer-send:focus-visible{outline:2px solid var(--accent,#8ab4ff);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-composer{transition-duration:.01ms;}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Smoked optical workbench",
+    "overview": "NVCode uses smoked slate glass around a steady code surface. Thin illuminated edges, low saturation layers, and a restrained ice blue accent give the desktop IDE the precision of an optical instrument. The reading plane stays calm while surrounding controls remain distinguishable at working density.\n\nThe material supports long editing sessions: system typography for controls, monospace for code and terminal output, compact navigation, and clear keyboard focus. The same geometry carries through dark, light, high contrast, and extension themes. The Windows title bar and Electron application menus retain their native appearance and behavior.",
+    "keyCharacteristics": [
+      "Smoked glass context panels around an opaque editor.",
+      "Ice blue selection and action states with quiet semantic colors.",
+      "Compact system typography and shared outline SVG icons.",
+      "Thin boundaries, restrained reflections, and visible keyboard focus.",
+      "Theme aware surfaces with reduced motion and transparency fallbacks."
+    ],
+    "rules": [
+      {
+        "name": "The Reading Plane Rule",
+        "body": "Keep the editor and terminal backgrounds opaque. Apply glass to peripheral context and floating controls.",
+        "section": "colors"
+      },
+      {
+        "name": "The Control Type Rule",
+        "body": "Use the system stack for navigation, buttons, settings, and shortcuts. Reserve monospace for code, terminal content, and code related data.",
+        "section": "typography"
+      },
+      {
+        "name": "The Quiet Depth Rule",
+        "body": "Use material and boundaries for persistent panels; reserve the large shadow for temporary overlays.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** build new surfaces from the semantic CSS tokens and their existing legacy aliases.",
+      "**Do** keep code and terminal reading planes opaque while context panels carry the glass material.",
+      "**Do** preserve visible keyboard focus, readable alternate themes, and reduced motion and transparency behavior.",
+      "**Do** use shared outline SVG icons with accessible names on their containing controls.",
+      "**Do** let long content wrap, truncate, or scroll within the panel instead of imposing a fixed result row height.",
+      "**Do** retain native Electron menus and window controls alongside the renderer workbench."
+    ],
+    "donts": [
+      "**Don't** introduce a competing hardcoded interface palette in a component.",
+      "**Don't** spread the identity monogram's shadow and refraction to ordinary rows or controls.",
+      "**Don't** add perpetual decorative motion or hover movement to the working surfaces.",
+      "**Don't** use accent or semantic colors to imply project state, diagnostics, connectivity, or outcomes that the application has not reported.",
+      "**Don't** replace compact control typography with display styling or use monospace for ordinary operating controls."
+    ]
+  }
+}

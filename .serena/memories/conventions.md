@@ -1,0 +1,5 @@
+- Renderer uses state.on / state.emit rather than framework state. Folder change event projectFolderChanged also informs main-process workspace restrictions; do not bypass it.
+- glass.css is the final design layer and imports glass-shell.css + glass-ai.css. Existing styles remain underneath for functional components. Canonical --editor-*, --ui-*, --text-* variables bridge legacy --bg0..4 and --text0..2 names. Extension themes inject canonical variables dynamically.
+- ThemeManager registers Monaco themes separately; CSS-only palette changes do not recolor the editor.
+- Use shared utils/icons.js stroke SVG helpers for UI; leave extension-provided file icon themes intact.
+- Escape dynamic names inserted into HTML; native Electron menu/keyboard commands must stay compatible.

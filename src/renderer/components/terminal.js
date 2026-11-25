@@ -1,17 +1,46 @@
 // src/renderer/components/terminal.js
 // Terminal con xterm.js (cargado desde CDN) + node-pty en el proceso main
+import { icon } from '../utils/icons.js'
+import { themeManager } from './ThemeManager.js'
 
 let termCounter = 0
 const terminals = {}
+
+export function terminalTheme() {
+  const styles = getComputedStyle(document.documentElement)
+  const color = (name) => styles.getPropertyValue(name).trim()
+  const ansi = styles.colorScheme === 'light' ? {
+    black: '#253247', red: '#a12d43', green: '#216444', yellow: '#805214',
+    blue: '#285da8', magenta: '#76449b', cyan: '#17636c', white: '#4d607b',
+    brightBlack: '#586a83', brightRed: '#ae364b', brightGreen: '#267153',
+    brightYellow: '#8a5c16', brightBlue: '#346bb8', brightMagenta: '#8351a7',
+    brightCyan: '#20707a', brightWhite: '#253247',
+  } : {
+    black: '#8193af', red: '#f49da5', green: '#8ed8b5', yellow: '#e7bf83',
+    blue: '#8ab4ff', magenta: '#c6aff0', cyan: '#8bd4d9', white: '#d0daeb',
+    brightBlack: '#93a2b9', brightRed: '#ffb4bc', brightGreen: '#a7e6c8',
+    brightYellow: '#f2d39f', brightBlue: '#b8d2ff', brightMagenta: '#dac7f8',
+    brightCyan: '#b4e7eb', brightWhite: '#f2f6ff',
+  }
+  return {
+    background: color('--terminal-bg'), foreground: color('--terminal-fg'),
+    cursor: color('--accent'), selectionBackground: color('--editor-selection'),
+    ...ansi,
+  }
+}
+
+themeManager.addThemeChangeListener(() => {
+  for (const terminal of Object.values(terminals)) terminal.xterm.options.theme = terminalTheme()
+})
 
 export function createTerminalPanel(container, state) {
   container.innerHTML = `
     <div class="term-header">
       <div class="term-tabs" id="term-tabs"></div>
       <div class="term-actions">
-        <button class="term-icon-btn" id="btn-new-term" title="Nueva terminal">＋</button>
-        <button class="term-icon-btn kill-btn" id="btn-kill-term" title="Cerrar terminal">✕</button>
-        <button class="term-icon-btn" id="btn-close-termbar" title="Ocultar">⌄</button>
+        <button class="term-icon-btn" id="btn-new-term" title="Nueva terminal" aria-label="Nueva terminal">${icon('filePlus')}</button>
+        <button class="term-icon-btn kill-btn" id="btn-kill-term" title="Cerrar terminal" aria-label="Cerrar terminal">${icon('trash')}</button>
+        <button class="term-icon-btn" id="btn-close-termbar" title="Ocultar terminal" aria-label="Ocultar terminal">${icon('chevronDown')}</button>
       </div>
     </div>
     <div class="term-body" id="term-body"></div>
@@ -78,19 +107,7 @@ export function createTerminalPanel(container, state) {
 
     // Crear instancia xterm
     const xterm = new window.Terminal({
-      theme: {
-        background:    '#0d1117',
-        foreground:    '#e6edf3',
-        cursor:        '#58a6ff',
-        black:         '#21262d', red:     '#f85149',
-        green:         '#3fb950', yellow:  '#d29922',
-        blue:          '#58a6ff', magenta: '#bc8cff',
-        cyan:          '#39c5cf', white:   '#b1bac4',
-        brightBlack:   '#6e7681', brightRed:     '#ff7b72',
-        brightGreen:   '#56d364', brightYellow:  '#e3b341',
-        brightBlue:    '#79c0ff', brightMagenta: '#d2a8ff',
-        brightCyan:    '#56d4dd', brightWhite:   '#f0f6fc',
-      },
+      theme: terminalTheme(),
       fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
       fontSize: 13,
       lineHeight: 1.4,

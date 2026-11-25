@@ -1,4 +1,5 @@
 // src/renderer/components/PreviewUrlPopup.js
+import { icon } from '../utils/icons.js'
 
 export class PreviewUrlPopup {
   constructor(state) {
@@ -63,13 +64,15 @@ export class PreviewUrlPopup {
   render() {
     this.container = document.createElement('div')
     this.container.className = 'preview-url-popup'
+    this.container.setAttribute('role', 'dialog')
+    this.container.setAttribute('aria-label', 'Abrir vista previa')
     this.container.innerHTML = `
       <div class="preview-url-popup-header">
-        <span>🌐 Abrir Preview (Node.js / Localhost)</span>
+        ${icon('globe', 17)}<span>Abrir vista previa</span>
       </div>
       <div class="preview-url-popup-body">
-        <input type="text" id="preview-popup-input" class="search-input" placeholder="http://localhost:3000">
-        <div class="preview-url-popup-hint">Presiona Enter para abrir en ventana externa</div>
+        <input type="text" id="preview-popup-input" class="search-input" aria-label="URL de la vista previa" placeholder="http://localhost:3000">
+        <div class="preview-url-popup-hint">Enter para abrir · Esc para cerrar</div>
       </div>
     `
 

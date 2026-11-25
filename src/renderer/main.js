@@ -15,8 +15,10 @@ import { createThemeSelectorPopup } from './components/ThemeSelectorPopup.js'
 import { createPreviewUrlPopup } from './components/PreviewUrlPopup.js'
 import { createHistoryTimeline } from './components/history-timeline.js'
 import { historyManager } from './utils/history-manager.js'
+import { icon } from './utils/icons.js'
 import './styles/history-timeline.css'
 import './styles/terminal-new.css'
+import './styles/glass.css'
 
 // Cargar settings guardados
 const savedSettings = await window.api.getSettings()
@@ -34,11 +36,21 @@ document.getElementById('app').innerHTML = buildLayout()
 
 function buildLayout() {
   return `
+    <header class="workbench-toolbar" aria-label="Controles del espacio de trabajo">
+      <div class="workbench-brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 21V7l14 14V7"/></svg><span>NVCode</span></div>
+      <button class="workbench-project" id="workbench-project" title="Abrir carpeta (Ctrl+Shift+O)">${icon('folder', 15)}<span id="workbench-project-name">Abrir proyecto</span><kbd>Ctrl Shift O</kbd></button>
+      <div class="workbench-layout" role="group" aria-label="Paneles">
+        <button id="workbench-explorer" title="Explorador (Ctrl+B)" aria-label="Mostrar u ocultar explorador" aria-pressed="true">${icon('panelLeft', 17)}</button>
+        <button id="workbench-terminal" title="Terminal (Ctrl+Ñ)" aria-label="Mostrar u ocultar terminal" aria-pressed="false">${icon('terminal', 17)}</button>
+        <button id="workbench-ai" title="Asistente IA (Ctrl+Shift+L)" aria-label="Mostrar u ocultar asistente IA" aria-pressed="true">${icon('panelRight', 17)}</button>
+      </div>
+    </header>
     <div class="ide" id="ide">
       <div class="ide-sidebar" id="sidebar"></div>
       <div class="resize-handle" id="resize-sidebar"></div>
       <div class="ide-main" id="ide-main">
         <div class="ide-tabs" id="tabs"></div>
+        <nav class="editor-breadcrumb" id="editor-breadcrumb" aria-label="Archivo actual" hidden></nav>
         <div class="ide-editor-wrap" id="editor-wrap">
           <div class="ide-editor" id="editor"></div>
           <div class="ide-welcome" id="welcome">${buildWelcome()}</div>
@@ -55,23 +67,24 @@ function buildLayout() {
 }
 
 function buildWelcome() {
-  // Nota: no uses backticks dentro de este string — usa entidades HTML si hace falta
   return `
     <div class="welcome-inner">
-      <div class="welcome-logo">⚛</div>
+      <div class="welcome-logo" aria-hidden="true"><svg viewBox="0 0 80 80"><path class="welcome-mark-back" d="M20 59V21l40 38V21"/><path class="welcome-mark-front" d="M20 59V21l40 38V21"/></svg></div>
       <h1 class="welcome-title">NVCode</h1>
-      <p class="welcome-sub">The Next Generation AI IDE</p>
+      <p class="welcome-sub">Tu espacio para crear.</p>
+      <p class="welcome-description">Abre un proyecto y empieza a trabajar con tu código, tu terminal y tu asistente IA en un solo lugar.</p>
       <div class="welcome-actions">
-        <button class="welcome-btn" id="wb-open">&#128193; Abrir carpeta</button>
-        <button class="welcome-btn" id="wb-new">&#128196; Nuevo archivo</button>
+        <button class="welcome-btn welcome-btn-primary" id="wb-open">${icon('folderOpen', 18)}<span>Abrir carpeta</span>${icon('chevronRight', 15)}</button>
+        <button class="welcome-btn" id="wb-new">${icon('filePlus', 17)}<span>Nuevo archivo</span></button>
       </div>
-      <div class="welcome-shortcuts">
-        <div class="ws-row"><kbd>Ctrl+L</kbd><span>Enviar c&#243;digo al chat IA</span></div>
-        <div class="ws-row"><kbd>Ctrl+K</kbd><span>Edici&#243;n inline con IA</span></div>
-        <div class="ws-row"><kbd>Ctrl+Ñ</kbd><span>Abrir terminal</span></div>
-        <div class="ws-row"><kbd>Ctrl+Shift+F</kbd><span>Buscar en archivos</span></div>
-        <div class="ws-row"><kbd>Ctrl+W</kbd><span>Cerrar tab</span></div>
+      <div class="welcome-shortcuts" aria-label="Atajos de teclado">
+        <h2>Todo a mano</h2>
+        <div class="ws-row"><span>${icon('sparkles', 15)}Enviar selección a la IA</span><kbd>Ctrl L</kbd></div>
+        <div class="ws-row"><span>${icon('edit', 15)}Editar con IA</span><kbd>Ctrl K</kbd></div>
+        <div class="ws-row"><span>${icon('terminal', 15)}Abrir terminal</span><kbd>Ctrl Ñ</kbd></div>
+        <div class="ws-row"><span>${icon('search', 15)}Buscar en archivos</span><kbd>Ctrl Shift F</kbd></div>
       </div>
+      <div class="welcome-footnote">${icon('code', 14)}<span>Hecho para concentrarte en tu código.</span></div>
     </div>
   `
 }
@@ -281,11 +294,19 @@ function closeExplorer() {
 state.on('fileOpened', () => {
   document.getElementById('welcome').style.display = 'none'
   document.getElementById('editor').style.display  = 'block'
+  const breadcrumb = document.getElementById('editor-breadcrumb')
+  const filePath = state.currentFile || ''
+  const relativePath = state.currentFolder && filePath.startsWith(state.currentFolder)
+    ? filePath.slice(state.currentFolder.length).replace(/^[\\/]+/, '') : filePath.split(/[\\/]/).pop()
+  breadcrumb.textContent = relativePath.replace(/[\\/]/g, '  /  ')
+  breadcrumb.title = filePath
+  breadcrumb.hidden = false
 })
 state.on('editorClear', () => {
   if (state.openTabs.length === 0) {
     document.getElementById('welcome').style.display = 'flex'
     document.getElementById('editor').style.display  = 'none'
+    document.getElementById('editor-breadcrumb').hidden = true
   }
 })
 
@@ -293,7 +314,27 @@ state.on('editorClear', () => {
 // about every folder change, wherever it comes from (menu, sidebar, drag & drop).
 state.on('projectFolderChanged', (folder) => {
   if (folder) window.api.sendProjectRoot(folder)
+  const projectName = document.getElementById('workbench-project-name')
+  projectName.textContent = folder ? folder.split(/[\\/]/).filter(Boolean).pop() : 'Abrir proyecto'
+  document.getElementById('workbench-project').title = folder || 'Abrir carpeta (Ctrl+Shift+O)'
 })
+
+document.getElementById('workbench-project').addEventListener('click', () => document.getElementById('wb-open').click())
+document.getElementById('workbench-explorer').addEventListener('click', toggleExplorer)
+document.getElementById('workbench-terminal').addEventListener('click', toggleTerminal)
+document.getElementById('workbench-ai').addEventListener('click', toggleAI)
+
+// Panel visibility can change through menus, shortcuts, or component controls.
+const panelVisibilityObserver = new MutationObserver(() => {
+  for (const [button, panel] of [['explorer', 'sidebar'], ['terminal', 'terminal'], ['ai', 'ai-panel']]) {
+    document.getElementById('workbench-' + button).setAttribute('aria-pressed', document.getElementById(panel).style.display !== 'none')
+  }
+})
+for (const panel of ['sidebar', 'terminal', 'ai-panel']) {
+  panelVisibilityObserver.observe(document.getElementById(panel), { attributes: true, attributeFilter: ['style'] })
+}
+document.getElementById('workbench-terminal').setAttribute('aria-pressed', state.terminalOpen)
+document.getElementById('workbench-ai').setAttribute('aria-pressed', state.aiPanelOpen)
 
 document.getElementById('wb-open')?.addEventListener('click', async () => {
   const folder = await window.api.openFolder()

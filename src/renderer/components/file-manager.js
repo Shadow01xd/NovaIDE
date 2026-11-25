@@ -1,5 +1,6 @@
 // src/renderer/components/file-manager.js
 import { iconThemeManager } from './IconThemeManager.js';
+import { icon, fileIcon } from '../utils/icons.js'
 /**
  * FileManager - Administrador de archivos mejorado para MyIDE
  * Creado con Vanilla JS, sin dependencias externas de UI
@@ -28,48 +29,6 @@ export class FileManager {
     this.onFolderChange = null
     this.onFileSave = null
     
-    // Iconos por tipo de archivo
-    this.FILE_ICONS = {
-      // Lenguajes de programación
-      js: '🟨', jsx: '⚛️', ts: '🔷', tsx: '⚛️', 
-      py: '🐍', rb: '💎', go: '🐹', rs: '🦀',
-      cs: '🔵', java: '☕', php: '🐘', cpp: '⚙️', 
-      c: '⚙️', h: '⚙️', hpp: '⚙️',
-      
-      // Web
-      html: '🌐', htm: '🌐', css: '🎨', scss: '🎨', 
-      sass: '🎨', less: '🎨', vue: '💚', svelte: '🧡',
-      astro: '🚀', jsx: '⚛️', tsx: '⚛️',
-      
-      // Datos y configuración
-      json: '📋', jsonc: '📋', xml: '📋', yaml: '📐', 
-      yml: '📐', toml: '📐', ini: '📋', env: '🔒',
-      
-      // Documentación
-      md: '📝', txt: '📄', rst: '📝', adoc: '📝',
-      
-      // Scripts
-      sh: '⚙️', bash: '⚙️', zsh: '⚙️', fish: '⚙️',
-      ps1: '💙', bat: '⚙️', cmd: '⚙️',
-      
-      // Base de datos
-      sql: '🗄️', ddl: '🗄️', dml: '🗄️',
-      
-      // Imágenes
-      png: '🖼️', jpg: '🖼️', jpeg: '🖼️', gif: '🖼️',
-      svg: '🖼️', ico: '🖼️', webp: '🖼️',
-      
-      // Otros
-      pdf: '📕', zip: '📦', rar: '📦', tar: '📦',
-      gz: '📦', exe: '⚙️', msi: '⚙️', deb: '📦',
-      rpm: '📦', dmg: '📦', pkg: '📦',
-      
-      // Archivos especiales
-      gitignore: '🚫', dockerfile: '🐳', makefile: '🔧',
-      license: '📄', readme: '📖', changelog: '📋',
-      config: '⚙️', lock: '🔒'
-    }
-    
     this.init()
   }
   
@@ -89,31 +48,13 @@ export class FileManager {
       <div class="file-manager">
         <div class="fm-header">
           <div class="fm-title">
-            <span class="fm-icon">📁</span>
-            <span class="fm-text">EXPLORADOR</span>
+            <span class="fm-text">Explorador</span>
           </div>
           <div class="fm-actions">
-            <button class="fm-btn" id="fm-new-file" title="Nuevo archivo">
-              <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
-                <path d="M14 1a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h12zm-9 4a.5.5 0 0 0 0 1h6a.5.5 0 0 0 0-1H5zm0 2a.5.5 0 0 0 0 1h6a.5.5 0 0 0 0-1H5zm0 2a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1H5z"/>
-              </svg>
-            </button>
-            <button class="fm-btn" id="fm-new-folder" title="Nueva carpeta">
-              <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
-                <path d="M.54 3.87.5 3a2 2 0 0 1 2-2h3.672a2 2 0 0 1 1.414.586l.828.828A2 2 0 0 0 9.828 3h3.982a2 2 0 0 1 1.992 2.181l-.637 7A2 2 0 0 1 13.174 14H2.826a2 2 0 0 1-1.991-1.819l-.637-7a1.99 1.99 0 0 1 .342-1.31z"/>
-              </svg>
-            </button>
-            <button class="fm-btn" id="fm-open-folder" title="Abrir carpeta">
-              <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
-                <path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.764c.958 0 1.76.56 2.311 1.184C7.985 3.648 8.48 4 9 4h4.5A1.5 1.5 0 0 1 15 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-9z"/>
-              </svg>
-            </button>
-            <button class="fm-btn" id="fm-refresh" title="Actualizar">
-              <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
-                <path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/>
-                <path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/>
-              </svg>
-            </button>
+            <button type="button" class="fm-btn" id="fm-new-file" title="Nuevo archivo" aria-label="Nuevo archivo">${icon('filePlus', 15)}</button>
+            <button type="button" class="fm-btn" id="fm-new-folder" title="Nueva carpeta" aria-label="Nueva carpeta">${icon('folderPlus', 15)}</button>
+            <button type="button" class="fm-btn" id="fm-open-folder" title="Abrir carpeta" aria-label="Abrir carpeta">${icon('folderOpen', 15)}</button>
+            <button type="button" class="fm-btn" id="fm-refresh" title="Actualizar" aria-label="Actualizar explorador">${icon('refresh', 15)}</button>
           </div>
         </div>
         
@@ -123,10 +64,10 @@ export class FileManager {
         
         <div class="fm-tree-container" id="fm-tree-container">
           <div class="fm-empty-state">
-            <div class="fm-empty-icon">📂</div>
+            <div class="fm-empty-icon">${icon('folderOpen', 32)}</div>
             <div class="fm-empty-title">Sin carpeta abierta</div>
-            <div class="fm-empty-sub">Abre una carpeta para comenzar</div>
-            <button class="fm-btn-primary" id="fm-open-folder-big">Abrir carpeta</button>
+            <div class="fm-empty-sub">Abre un proyecto para explorar y editar sus archivos.</div>
+            <button type="button" class="fm-btn-primary" id="fm-open-folder-big">${icon('folder', 15)} Abrir carpeta</button>
           </div>
         </div>
       </div>
@@ -249,7 +190,7 @@ export class FileManager {
     } catch (error) {
       container.innerHTML = `
         <div class="fm-error">
-          <div class="fm-error-icon">❌</div>
+          <div class="fm-error-icon">${icon('alert', 28)}</div>
           <div class="fm-error-title">Error al cargar</div>
           <div class="fm-error-message">${error.message}</div>
         </div>
@@ -278,8 +219,9 @@ export class FileManager {
     if (this.fileTree.length === 0) {
       container.innerHTML = `
         <div class="fm-empty-state">
-          <div class="fm-empty-icon">📂</div>
+          <div class="fm-empty-icon">${icon('folderOpen', 32)}</div>
           <div class="fm-empty-title">Carpeta vacía</div>
+          <div class="fm-empty-sub">Crea un archivo desde la barra del explorador.</div>
         </div>
       `
       return
@@ -306,6 +248,10 @@ export class FileManager {
     itemEl.dataset.type = item.isDirectory ? 'folder' : 'file'
     itemEl.dataset.depth = depth
     itemEl.draggable = true
+    itemEl.tabIndex = 0
+    itemEl.setAttribute('role', 'button')
+    itemEl.setAttribute('aria-label', item.name)
+    if (item.isDirectory) itemEl.setAttribute('aria-expanded', String(!!item.expanded))
     
     // Configurar el Drag an Drop interno hacia el Chat/Editor
     itemEl.addEventListener('dragstart', (e) => {
@@ -324,7 +270,7 @@ export class FileManager {
     const arrow = document.createElement('span')
     arrow.className = 'fm-arrow'
     if (item.isDirectory) {
-      arrow.textContent = item.expanded ? '▼' : '▶'
+      arrow.innerHTML = this.getChevronIcon(item.expanded)
       arrow.style.visibility = 'visible'
     }
     
@@ -337,7 +283,7 @@ export class FileManager {
     if (vscIconClass) {
         icon.classList.add('vsc-icon', vscIconClass);
     } else {
-        icon.textContent = this.getIcon(item.name, item.isDirectory, item.expanded)
+        icon.innerHTML = this.getIcon(item.name, item.isDirectory, item.expanded)
     }
     
     // Label
@@ -351,6 +297,12 @@ export class FileManager {
     itemEl.addEventListener('click', (e) => this.handleItemClick(e, item))
     itemEl.addEventListener('dblclick', (e) => this.handleItemDoubleClick(e, item))
     itemEl.addEventListener('contextmenu', (e) => this.handleContextMenu(e, item))
+    itemEl.addEventListener('keydown', (e) => {
+      if (e.target === itemEl && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault()
+        itemEl.click()
+      }
+    })
     
     // Renderizar hijos si está expandido
     if (item.isDirectory && item.expanded && item.children) {
@@ -425,8 +377,9 @@ export class FileManager {
       // Actualizar UI
       const arrow = itemEl.querySelector('.fm-arrow')
       const icon = itemEl.querySelector('.fm-icon')
-      arrow.textContent = '▶'
-      icon.textContent = this.getIcon(item.name, true, false)
+      arrow.innerHTML = this.getChevronIcon(false)
+      this.updateItemIcon(icon, item.name, true, false)
+      itemEl.setAttribute('aria-expanded', 'false')
       
       // Remover hijos
       itemEl.nextElementSibling?.remove()
@@ -438,8 +391,9 @@ export class FileManager {
       // Actualizar UI
       const arrow = itemEl.querySelector('.fm-arrow')
       const icon = itemEl.querySelector('.fm-icon')
-      arrow.textContent = '▼'
-      icon.textContent = this.getIcon(item.name, true, true)
+      arrow.innerHTML = this.getChevronIcon(true)
+      this.updateItemIcon(icon, item.name, true, true)
+      itemEl.setAttribute('aria-expanded', 'true')
       
       // Cargar y renderizar hijos
       try {
@@ -521,20 +475,17 @@ export class FileManager {
    * Obtiene el icono para un archivo
    */
   getIcon(name, isDir, isOpen) {
-    if (isDir) {
-      return isOpen ? '📂' : '📁'
-    }
-    
-    const ext = name.split('.').pop()?.toLowerCase()
-    const nameLower = name.toLowerCase()
-    
-    // Archivos especiales
-    if (nameLower.startsWith('.')) {
-      return this.FILE_ICONS[name.slice(1).toLowerCase()] || '🔒'
-    }
-    
-    // Por extensión
-    return this.FILE_ICONS[ext] || '📄'
+    return fileIcon(name, isDir, isOpen)
+  }
+
+  getChevronIcon(isOpen) {
+    return icon(isOpen ? 'chevronDown' : 'chevronRight', 12)
+  }
+
+  updateItemIcon(element, name, isDirectory, isOpen) {
+    const themeClass = iconThemeManager.getIconClass(name, isDirectory, isOpen)
+    element.className = `fm-icon${themeClass ? ` vsc-icon ${themeClass}` : ''}`
+    element.innerHTML = themeClass ? '' : fileIcon(name, isDirectory, isOpen)
   }
   
   /**
@@ -595,22 +546,22 @@ export class FileManager {
     // Crear nuevo
     if (item.isDirectory) {
       items.push(
-        { icon: '📄', label: 'Nuevo archivo', action: () => this.createNewFileIn(item) },
-        { icon: '📁', label: 'Nueva carpeta', action: () => this.createNewFolderIn(item) },
+        { icon: icon('filePlus'), label: 'Nuevo archivo', action: () => this.createNewFileIn(item) },
+        { icon: icon('folderPlus'), label: 'Nueva carpeta', action: () => this.createNewFolderIn(item) },
         { type: 'separator' }
       )
     }
     
     // Acciones generales
     items.push(
-      { icon: '✏️', label: 'Renombrar', action: () => this.startRenamingItem(item), shortcut: 'F2' },
-      { icon: '🗑️', label: 'Eliminar', action: () => this.deleteItem(item) },
+      { icon: icon('edit'), label: 'Renombrar', action: () => this.startRenamingItem(item), shortcut: 'F2' },
+      { icon: icon('trash'), label: 'Eliminar', action: () => this.deleteItem(item) },
       { type: 'separator' }
     )
     
     // Copiar ruta
     items.push(
-      { icon: '📋', label: 'Copiar ruta', action: () => this.copyPath(item) }
+      { icon: icon('copy'), label: 'Copiar ruta', action: () => this.copyPath(item) }
     )
 
     // Acciones Live Server para HTML
@@ -618,7 +569,7 @@ export class FileManager {
     if (ext === 'html' || ext === 'htm') {
       items.push({ type: 'separator' })
       items.push({ 
-        icon: '⚡', 
+        icon: icon('globe'),
         label: 'Open with Live Server', 
         action: () => {
           if (this.onCustomAction) {
@@ -878,7 +829,7 @@ export class FileManager {
       
       // Actualizar icono si es necesario
       const icon = element.querySelector('.fm-icon')
-      icon.textContent = this.getIcon(newName, element.dataset.type === 'folder', false)
+      this.updateItemIcon(icon, newName, element.dataset.type === 'folder', false)
       
       // Refrescar si es necesario
       if (this.activeFile === oldPath) {
@@ -950,59 +901,69 @@ export class FileManager {
    */
   promptInlineName(title, defaultValue) {
     return new Promise((resolve) => {
+      const previousFocus = document.activeElement
       const modal = document.createElement('div')
       modal.className = 'fm-modal-overlay'
       modal.innerHTML = `
-        <div class="fm-modal">
-          <div class="fm-modal-title">${title}</div>
-          <input type="text" class="fm-modal-input" value="${defaultValue}" />
+        <form class="fm-modal" role="dialog" aria-modal="true" aria-labelledby="fm-dialog-title">
+          <h2 class="fm-modal-title" id="fm-dialog-title"></h2>
+          <input type="text" class="fm-modal-input" aria-labelledby="fm-dialog-title" autocomplete="off" spellcheck="false" required />
           <div class="fm-modal-actions">
-            <button class="fm-btn fm-btn-cancel">Cancelar</button>
-            <button class="fm-btn fm-btn-primary">Crear</button>
+            <button type="button" class="fm-dialog-btn fm-btn-cancel">Cancelar</button>
+            <button type="submit" class="fm-dialog-btn fm-btn-primary">Crear</button>
           </div>
-        </div>
+        </form>
       `
-      
-      document.body.appendChild(modal)
-      
+
+      const form = modal.querySelector('.fm-modal')
       const input = modal.querySelector('.fm-modal-input')
       const cancelBtn = modal.querySelector('.fm-btn-cancel')
       const confirmBtn = modal.querySelector('.fm-btn-primary')
-      
-      input.select()
-      input.focus()
-      
-      const cleanup = () => {
+      modal.querySelector('.fm-modal-title').textContent = title
+      input.value = defaultValue || ''
+
+      let settled = false
+      const finish = (value) => {
+        if (settled) return
+        settled = true
         modal.remove()
-      }
-      
-      const handleConfirm = () => {
-        const value = input.value.trim()
-        cleanup()
+        if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         resolve(value)
       }
-      
-      const handleCancel = () => {
-        cleanup()
-        resolve(null)
-      }
-      
-      confirmBtn.addEventListener('click', handleConfirm)
-      cancelBtn.addEventListener('click', handleCancel)
-      
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          handleConfirm()
-        } else if (e.key === 'Escape') {
-          handleCancel()
+      const updateValidity = () => { confirmBtn.disabled = !input.value.trim() }
+      updateValidity()
+      input.addEventListener('input', updateValidity)
+      form.addEventListener('submit', (e) => {
+        e.preventDefault()
+        const value = input.value.trim()
+        if (value) finish(value)
+      })
+      cancelBtn.addEventListener('click', () => finish(null))
+      modal.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          finish(null)
+        } else if (e.key === 'Tab') {
+          const controls = [input, cancelBtn, confirmBtn].filter(control => !control.disabled)
+          const first = controls[0]
+          const last = controls[controls.length - 1]
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault()
+            last.focus()
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault()
+            first.focus()
+          }
         }
       })
-      
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          handleCancel()
-        }
+        if (e.target === modal) finish(null)
       })
+
+      document.body.appendChild(modal)
+      input.focus()
+      input.select()
     })
   }
   

@@ -1,4 +1,5 @@
 import { createThemeSelector } from './ThemeSelector.js'
+import { icon } from '../utils/icons.js'
 
 export class ThemeSelectorPopup {
   constructor(themeManager) {
@@ -86,8 +87,8 @@ export class ThemeSelectorPopup {
     this.popupElement.innerHTML = `
       <div class="theme-selector-popup-content">
         <div class="theme-selector-popup-header">
-          <span class="theme-selector-popup-title">🎨 Temas</span>
-          <button class="theme-selector-popup-close" id="theme-popup-close" title="Cerrar (Escape)">✕</button>
+          <span class="theme-selector-popup-title">${icon('palette', 16)} Apariencia</span>
+          <button type="button" class="theme-selector-popup-close" id="theme-popup-close" title="Cerrar (Escape)" aria-label="Cerrar selector de temas">${icon('close', 14)}</button>
         </div>
         <div class="theme-selector-popup-body">
           <!-- El selector se creará aquí -->

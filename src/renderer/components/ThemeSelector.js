@@ -1,3 +1,5 @@
+import { icon } from '../utils/icons.js'
+
 export class ThemeSelector {
   constructor(themeManager, container) {
     this.themeManager = themeManager
@@ -24,6 +26,7 @@ export class ThemeSelector {
     this.updateCurrentTheme()
     
     this.themeManager.addThemeChangeListener((themeId, theme) => {
+      this.updateCurrentTheme()
       if (this.onThemeChange) {
         this.onThemeChange(themeId, theme)
       }
@@ -46,8 +49,8 @@ export class ThemeSelector {
               aria-label="Seleccionar tema"
               aria-expanded="false"
               aria-haspopup="listbox">
-        <span class="theme-selector-icon">${currentTheme?.icon || '🌙'}</span>
-        <span class="theme-selector-label">${currentTheme?.name || 'Tema Oscuro'}</span>
+        <span class="theme-selector-icon">${icon('palette')}</span>
+        <span class="theme-selector-label">${currentTheme?.name || 'Cristal oscuro'}</span>
         <svg class="theme-selector-arrow" width="12" height="12" viewBox="0 0 12 12">
           <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
@@ -89,13 +92,13 @@ export class ThemeSelector {
         </div>
         <div class="theme-option-content">
           <div class="theme-option-header">
-            <span class="theme-option-icon">${theme.icon}</span>
+            <span class="theme-option-icon">${icon('palette', 14)}</span>
             <span class="theme-option-name">${theme.name}</span>
             ${theme.isDefault ? '<span class="theme-option-default">Por defecto</span>' : ''}
           </div>
           <div class="theme-option-description">${theme.description}</div>
         </div>
-        ${theme.id === this.themeManager.currentTheme ? '<div class="theme-option-check">✓</div>' : ''}
+        ${theme.id === this.themeManager.currentTheme ? `<div class="theme-option-check">${icon('check', 14)}</div>` : ''}
       </button>
     `).join('')
   }
@@ -103,9 +106,9 @@ export class ThemeSelector {
   getThemePreviewColor(themeId, type) {
     const colors = {
       dark: {
-        bg: '#1e1e1e',
-        fg: '#cccccc',
-        accent: '#007acc'
+        bg: '#101722',
+        fg: '#e8eef8',
+        accent: '#8ab4ff'
       },
       light: {
         bg: '#ffffff',
@@ -258,6 +261,7 @@ export class ThemeSelector {
   }
 
   updateCurrentTheme() {
+    if (!this.selectorElement) return
     const currentTheme = this.themeManager.getCurrentTheme()
     if (!currentTheme) return
     
@@ -265,7 +269,7 @@ export class ThemeSelector {
     const iconElement = this.selectorElement.querySelector('.theme-selector-icon')
     const labelElement = this.selectorElement.querySelector('.theme-selector-label')
     
-    if (iconElement) iconElement.textContent = currentTheme.icon
+    if (iconElement) iconElement.innerHTML = icon('palette')
     if (labelElement) labelElement.textContent = currentTheme.name
     
     // Actualizar estado activo en opciones
@@ -280,7 +284,7 @@ export class ThemeSelector {
       if (isActive && !checkElement) {
         const check = document.createElement('div')
         check.className = 'theme-option-check'
-        check.textContent = '✓'
+        check.innerHTML = icon('check', 14)
         option.appendChild(check)
       } else if (!isActive && checkElement) {
         checkElement.remove()

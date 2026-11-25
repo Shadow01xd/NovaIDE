@@ -1,0 +1,4 @@
+- npm run dev starts Vite + Electron; npm run dev:renderer starts Vite on 5173. Electron detects that address; otherwise loads dist/renderer/index.html.
+- npx vite build validates/builds renderer without packaging installers. npm run build also invokes electron-builder and is substantially broader.
+- PowerShell: Get-Content -LiteralPath <file> -Raw | node --input-type=module --check validates renderer ES modules despite CommonJS package default.
+- Use git diff --check for whitespace. No test/lint scripts currently defined.

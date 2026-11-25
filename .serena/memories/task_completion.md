@@ -1,0 +1,4 @@
+- Run npx vite build for renderer changes and git diff --check.
+- Check changed ES modules with node --input-type=module --check via stdin; node --check alone treats project .js as CommonJS.
+- For visual work, inspect real Electron renderer: browser-only Vite route lacks window.api. Cover desktop, compact width, themes, existing editor and panel interactions.
+- No existing automated unit/lint suite is configured; do not claim one passed.

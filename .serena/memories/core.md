@@ -1,0 +1,4 @@
+- Electron main process and preload expose window.api; renderer depends on it and cannot run as a standalone browser page without a bridge. State/events connect renderer components.
+- Active entry: src/renderer/main.js; active explorer: sidebar-new.js + file-manager.js; active AI: ai-agent.js (legacy counterparts also exist).
+- Desktop UI uses native Electron titlebar/menu. Preserve IPC and menu shortcuts when changing renderer.
+- Build/runtime details: `mem:tech_stack`; commands: `mem:suggested_commands`; visual and event conventions: `mem:conventions`; completion checks: `mem:task_completion`.

@@ -1,0 +1,4 @@
+- Plain JavaScript ES modules in renderer, CommonJS in Electron main/preload. No React app.
+- Vite 5 renderer, Electron 28 / Chromium 120. Renderer entry uses top-level await; production Vite target must support it. base './' is required for packaged file:// asset paths.
+- Monaco, xterm and highlight.js load from CDN in index.html. Native terminal uses node-pty through preload/IPC.
+- package-lock.json is the npm lockfile. electron-builder handles desktop packaging.

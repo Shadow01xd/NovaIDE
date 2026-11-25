@@ -2,16 +2,16 @@
 // Tienda de Extensiones conectada a VS Code Marketplace vía IPC
 
 const CATEGORIES = [
-  { id: 'featured', label: '⭐ Featured', query: '', icon: '⭐' },
-  { id: 'themes', label: '🎨 Themes', query: 'tag:theme', icon: '🎨' },
-  { id: 'languages', label: '💻 Languages', query: 'category:programming languages', icon: '💻' },
-  { id: 'snippets', label: '✂️ Snippets', query: 'tag:snippet', icon: '✂️' },
-  { id: 'linters', label: '🔍 Linters', query: 'tag:linters', icon: '🔍' },
-  { id: 'formatters', label: '✨ Formatters', query: 'category:formatters', icon: '✨' },
-  { id: 'other', label: '🔧 Other', query: '', icon: '🔧' }
+  { id: 'featured', label: 'Destacadas', query: '', icon: 'sparkles' },
+  { id: 'themes', label: 'Temas', query: 'tag:theme', icon: 'palette' },
+  { id: 'languages', label: 'Lenguajes', query: 'category:programming languages', icon: 'code' },
+  { id: 'snippets', label: 'Snippets', query: 'tag:snippet', icon: 'braces' },
+  { id: 'linters', label: 'Linters', query: 'tag:linters', icon: 'search' },
+  { id: 'formatters', label: 'Formato', query: 'category:formatters', icon: 'sliders' },
+  { id: 'other', label: 'Otras', query: '', icon: 'settings' }
 ];
 
-import { themeManager } from './ThemeManager.js';
+import { icon } from '../utils/icons.js';
 
 export class ExtensionsPanel {
   constructor(container, state = {}) {
@@ -79,17 +79,17 @@ export class ExtensionsPanel {
         <div class="store-header">
           <div class="search-container">
             <div class="search-input-wrapper">
-              <span class="search-icon">🔍</span>
+              <span class="search-icon">${icon('search', 14)}</span>
               <input 
                 type="text" 
                 class="search-input" 
-                placeholder="Search extensions (Themes, Languages, Snippets...)"
+                placeholder="Buscar extensiones…"
+                aria-label="Buscar extensiones en Marketplace"
                 autocomplete="off"
               />
-              <button class="search-clear" style="display: none;">×</button>
+              <button type="button" class="search-clear" style="display: none;" aria-label="Limpiar búsqueda">${icon('close', 12)}</button>
             </div>
             <div class="search-source">
-              <span class="source-icon">🛒</span>
               <span>Visual Studio Marketplace</span>
             </div>
           </div>
@@ -97,52 +97,51 @@ export class ExtensionsPanel {
 
         <div class="store-layout">
           <div class="store-sidebar">
-            <div class="sidebar-categories">
+            <nav class="sidebar-categories" aria-label="Categorías de extensiones">
               ${CATEGORIES.map(cat => `
                 <button 
                   class="category-btn ${cat.id === this.currentCategory ? 'active' : ''}" 
                   data-category="${cat.id}"
+                  type="button" aria-pressed="${cat.id === this.currentCategory}"
                 >
-                  <span class="category-icon">${cat.icon}</span>
-                  <span class="category-label">${cat.label.replace(cat.icon, '').trim()}</span>
+                  <span class="category-icon">${icon(cat.icon, 12)}</span>
+                  <span class="category-label">${cat.label}</span>
                 </button>
               `).join('')}
-              <div class="category-separator"></div>
-              <button class="category-btn ${this.currentCategory === 'installed' ? 'active' : ''}" data-category="installed">
-                <span class="category-icon">📦</span>
-                <span class="category-label">Installed</span>
+              <button type="button" class="category-btn ${this.currentCategory === 'installed' ? 'active' : ''}" data-category="installed" aria-pressed="${this.currentCategory === 'installed'}">
+                <span class="category-icon">${icon('extensions', 12)}</span>
+                <span class="category-label">Instaladas</span>
                 <span class="installed-count">0</span>
               </button>
-            </div>
+            </nav>
           </div>
 
           <div class="store-content">
             <div class="store-list-view" id="list-view">
               <div class="list-header">
-                <h2 class="list-title">Featured</h2>
+                <h2 class="list-title">Destacadas</h2>
                 <div class="list-stats">
-                  <span class="extension-count">0 extensions</span>
+                  <span class="extension-count"></span>
                 </div>
               </div>
               
               <div class="extensions-grid" id="extensions-grid"></div>
 
-              <div class="loading-skeleton" id="loading-skeleton" style="display: none;">
-                <div class="store-spinner" style="margin: 5rem auto; width: 48px; height: 48px; border: 4px solid var(--ui-border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;"></div>
-                <div style="text-align:center; color: var(--text-secondary); font-weight: 500;">Fetching from Marketplace...</div>
+              <div class="loading-skeleton" id="loading-skeleton" style="display: none;" role="status" aria-label="Cargando extensiones">
+                ${Array.from({ length: 4 }, () => '<div class="extension-skeleton-row" aria-hidden="true"><span></span><div><i></i><i></i><i></i></div></div>').join('')}
               </div>
 
               <div class="empty-state" id="empty-state" style="display: none;">
-                <div class="empty-icon">📂</div>
-                <h3>No extensions found</h3>
-                <p>We couldn't find any results for "<span class="empty-query"></span>"</p>
-                <button class="store-btn store-btn--install" style="margin-top: 1rem" onclick="location.reload()">Clear Search</button>
+                <div class="empty-icon">${icon('search', 28)}</div>
+                <h3>Sin resultados</h3>
+                <p class="empty-message"></p>
+                <button type="button" class="store-btn empty-reset">Limpiar búsqueda</button>
               </div>
             </div>
 
             <div class="store-detail-view" id="detail-view" style="display: none;">
               <div class="detail-header">
-                <button class="back-btn">← Back</button>
+                <button type="button" class="back-btn">${icon('chevronRight', 14)} Volver</button>
               </div>
               <div class="detail-content" id="detail-content"></div>
             </div>
@@ -165,7 +164,9 @@ export class ExtensionsPanel {
       listTitle: this.container.querySelector('.list-title'),
       extensionCount: this.container.querySelector('.extension-count'),
       installedCount: this.container.querySelector('.installed-count'),
-      emptyQuery: this.container.querySelector('.empty-query'),
+      emptyMessage: this.container.querySelector('.empty-message'),
+      emptyTitle: this.container.querySelector('.empty-state h3'),
+      emptyReset: this.container.querySelector('.empty-reset'),
       backBtn: this.container.querySelector('.back-btn'),
       categoryButtons: this.container.querySelectorAll('.category-btn')
     };
@@ -174,6 +175,13 @@ export class ExtensionsPanel {
   attachEventListeners() {
     if (this.elements.searchInput) this.elements.searchInput.addEventListener('input', (e) => this.handleSearch(e));
     if (this.elements.searchClear) this.elements.searchClear.addEventListener('click', () => this.handleClearSearch());
+    this.elements.emptyReset?.addEventListener('click', () => {
+      if (this.elements.emptyState.dataset.mode === 'error') {
+        if (this.currentQuery) this.search(this.currentQuery);
+        else this.loadCategory(this.currentCategory);
+      } else if (this.currentQuery) this.handleClearSearch();
+      else this.loadCategory('featured');
+    });
     
     this.elements.categoryButtons.forEach(btn => {
       btn.addEventListener('click', (e) => this.handleCategoryClick(e));
@@ -184,6 +192,12 @@ export class ExtensionsPanel {
     if (this.elements.extensionsGrid) {
         this.elements.extensionsGrid.addEventListener('click', (e) => this.handleExtensionClick(e));
         this.elements.extensionsGrid.addEventListener('click', (e) => this.handleInstallClick(e));
+        this.elements.extensionsGrid.addEventListener('keydown', (e) => {
+          if (e.target.classList.contains('extension-card') && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            this.handleExtensionClick(e);
+          }
+        });
     }
   }
 
@@ -204,6 +218,7 @@ export class ExtensionsPanel {
   }
 
   handleClearSearch() {
+    clearTimeout(this.searchTimeout);
     this.elements.searchInput.value = '';
     if (this.elements.searchClear) this.elements.searchClear.style.display = 'none';
     this.currentQuery = '';
@@ -211,6 +226,7 @@ export class ExtensionsPanel {
   }
 
   handleCategoryClick(event) {
+    clearTimeout(this.searchTimeout);
     const btn = event.currentTarget;
     const category = btn.dataset.category;
     
@@ -265,6 +281,10 @@ export class ExtensionsPanel {
 
   async loadCategory(category) {
     this.currentCategory = category;
+    this.elements.categoryButtons.forEach(button => {
+      button.classList.toggle('active', button.dataset.category === category);
+      button.setAttribute('aria-pressed', String(button.dataset.category === category));
+    });
     
     if (category === 'installed') {
       this.showInstalled();
@@ -272,17 +292,17 @@ export class ExtensionsPanel {
     }
     
     const categoryInfo = CATEGORIES.find(c => c.id === category);
-    this.updateListHeader(categoryInfo?.label || 'Extensions');
+    this.updateListHeader(categoryInfo?.label || 'Extensiones');
     
     await this.search(categoryInfo?.query || '');
   }
 
   async showInstalled() {
-    this.updateListHeader('Installed Extensions');
+    this.updateListHeader('Instaladas');
     await this.loadInstalledExtensions();
     
     if (this.installedExtensions.size === 0) {
-        this.showEmpty('Installed');
+        this.showEmpty('');
         return;
     }
 
@@ -293,7 +313,7 @@ export class ExtensionsPanel {
            publisher: { publisherName: info.publisher, displayName: info.publisher },
            extensionName: info.name,
            displayName: info.name,
-           shortDescription: 'Local extension',
+           shortDescription: 'Extensión instalada en este equipo',
            versions: [{ version: info.version }],
            statistics: []
        };
@@ -317,13 +337,13 @@ export class ExtensionsPanel {
       } else {
         this.renderExtensions(normalized);
         if (this.currentCategory !== 'installed') {
-           this.updateListHeader(query ? `Search results for "${query}"` : 'Extensions');
+           this.updateListHeader(this.currentQuery ? 'Resultados' : (CATEGORIES.find(category => category.id === this.currentCategory)?.label || 'Extensiones'));
         }
       }
     } catch (error) {
       console.error('Marketplace search failed:', error);
       this.setLoading(false);
-      this.showEmpty(query);
+      this.showError();
     }
   }
 
@@ -333,17 +353,32 @@ export class ExtensionsPanel {
     if (this.elements.extensionsGrid) this.elements.extensionsGrid.style.display = isLoading ? 'none' : 'grid';
     if (this.elements.emptyState) this.elements.emptyState.style.display = 'none';
     if (!isLoading) {
-        if (this.elements.listView) this.elements.listView.style.display = 'block';
+        if (this.elements.listView) this.elements.listView.style.display = 'flex';
         if (this.elements.detailView) this.elements.detailView.style.display = 'none';
     }
   }
 
   showEmpty(query) {
+    this.loading = false;
+    this.elements.listView.style.display = 'flex';
+    this.elements.detailView.style.display = 'none';
     if (this.elements.extensionsGrid) this.elements.extensionsGrid.style.display = 'none';
     if (this.elements.loadingSkeleton) this.elements.loadingSkeleton.style.display = 'none';
     if (this.elements.emptyState) this.elements.emptyState.style.display = 'flex';
-    if (this.elements.emptyQuery) this.elements.emptyQuery.textContent = query || 'this category';
+    this.elements.emptyState.dataset.mode = 'empty';
+    const installed = this.currentCategory === 'installed';
+    this.elements.emptyTitle.textContent = installed ? 'Sin extensiones instaladas' : 'Sin resultados';
+    this.elements.emptyMessage.textContent = installed ? 'Explora el catálogo para añadir temas y herramientas a tu IDE.' : query ? `No se encontraron extensiones para «${query}». Prueba otra búsqueda.` : 'No hay extensiones en esta categoría.';
+    this.elements.emptyReset.textContent = this.currentQuery ? 'Limpiar búsqueda' : 'Ver destacadas';
     this.updateExtensionCount(0);
+  }
+
+  showError() {
+    this.showEmpty('');
+    this.elements.emptyState.dataset.mode = 'error';
+    this.elements.emptyTitle.textContent = 'Marketplace no disponible';
+    this.elements.emptyMessage.textContent = 'No se pudo cargar el catálogo. Revisa tu conexión y vuelve a intentarlo.';
+    this.elements.emptyReset.textContent = 'Reintentar';
   }
 
   renderExtensions(extensions) {
@@ -374,7 +409,7 @@ export class ExtensionsPanel {
           this.showDetail(extension);
       } catch (e) {
           this.setLoading(false);
-          this.toast('Error loading extension details', true);
+          this.toast('No se pudieron cargar los detalles. Vuelve a intentarlo.', true);
       }
   }
 
@@ -392,37 +427,42 @@ export class ExtensionsPanel {
     const card = document.createElement('div');
     card.className = `extension-card ${isInstalled ? 'installed' : ''}`;
     card.dataset.extensionId = id;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `Ver detalles de ${extension.displayName}`);
     
     const downloads = this.getStat(extension, 'install');
     const rating = this.getStat(extension, 'averagerating');
     
     card.innerHTML = `
       <div class="card-icon">
-        <img src="${iconUrl}" alt="" onerror="this.src='https://raw.githubusercontent.com/microsoft/vscode/main/resources/linux/code.png';">
+        ${icon('extensions', 22)}
+        ${iconUrl ? `<img src="${this.escape(iconUrl)}" alt="" loading="lazy">` : ''}
       </div>
       <div class="card-content">
         <div class="card-header">
           <h3 class="card-name">${this.escape(extension.displayName)}</h3>
           <div class="card-author">${this.escape(extension.publisher.displayName || extension.publisher.publisherName)}</div>
         </div>
-        <p class="card-description">${this.escape(extension.shortDescription || 'No description available.')}</p>
+        <p class="card-description">${this.escape(extension.shortDescription || '')}</p>
         <div class="card-footer">
           <div class="card-stats">
-            <span class="stat-item">
-              <span class="stat-icon">📥</span>
+            ${extension.statistics?.some(stat => stat.statisticName === 'install') ? `<span class="stat-item" title="Instalaciones">
+              <span class="stat-icon">${icon('download', 11)}</span>
               <span class="stat-value">${this.fmtNum(downloads)}</span>
-            </span>
-            <span class="stat-item">
-              <span class="stat-icon">★</span>
-              <span class="stat-value">${rating ? rating.toFixed(1) : 'N/A'}</span>
-            </span>
+            </span>` : ''}
+            ${rating ? `<span class="stat-item" title="Valoración">
+              <span class="stat-icon">${icon('star', 11)}</span>
+              <span class="stat-value">${rating.toFixed(1)}</span>
+            </span>` : ''}
           </div>
-          <button class="install-btn ${isInstalled ? 'installed' : ''}" data-extension-id="${id}">
-            ${isInstalled ? 'Installed' : 'Install'}
+          <button type="button" class="install-btn ${isInstalled ? 'installed' : ''}" data-extension-id="${this.escape(id)}" aria-label="${isInstalled ? 'Desinstalar' : 'Instalar'} ${this.escape(extension.displayName)}">
+            ${isInstalled ? 'Desinstalar' : 'Instalar'}
           </button>
         </div>
       </div>
     `;
+    card.querySelector('img')?.addEventListener('error', event => event.target.remove());
     
     return card;
   }
@@ -446,25 +486,26 @@ export class ExtensionsPanel {
     this.elements.detailContent.innerHTML = `
       <div class="detail-hero">
         <div class="detail-icon">
-          <img src="${iconUrl}" alt="" onerror="this.src='https://raw.githubusercontent.com/microsoft/vscode/main/resources/linux/code.png';">
+          ${icon('extensions', 26)}
+          ${iconUrl ? `<img src="${this.escape(iconUrl)}" alt="">` : ''}
         </div>
         <div class="detail-info">
           <h1 class="detail-name">${this.escape(extension.displayName)}</h1>
           <div class="detail-meta">
-            <span class="detail-author">by ${this.escape(extension.publisher.displayName || extension.publisher.publisherName)}</span>
+            <span class="detail-author">${this.escape(extension.publisher.displayName || extension.publisher.publisherName)}</span>
             <span class="detail-separator"></span>
-            <span class="detail-version">v${versionStr}</span>
+            <span class="detail-version">v${this.escape(versionStr)}</span>
             <span class="detail-separator"></span>
-            <span class="detail-rating">★ ${rating ? rating.toFixed(1) : 'N/A'}</span>
+            ${rating ? `<span class="detail-rating">${icon('star', 12)} ${rating.toFixed(1)}</span>` : ''}
             <span class="detail-separator"></span>
-            <span class="detail-downloads">${this.fmtNum(downloads)} installs</span>
+            ${extension.statistics?.some(stat => stat.statisticName === 'install') ? `<span class="detail-downloads">${this.fmtNum(downloads)} instalaciones</span>` : ''}
           </div>
         </div>
       </div>
       
       <div class="detail-actions">
-        <button class="detail-install-btn ${isInstalled ? 'installed' : ''}" data-extension-id="${id}">
-          ${isInstalled ? '🗑️ Uninstall' : '📥 Install Extension'}
+        <button type="button" class="detail-install-btn ${isInstalled ? 'installed' : ''}" data-extension-id="${this.escape(id)}">
+          ${isInstalled ? 'Desinstalar' : 'Instalar extensión'}
         </button>
       </div>
       
@@ -474,13 +515,14 @@ export class ExtensionsPanel {
       
       ${extension.readmeContent ? `
         <div class="detail-readme">
-          <h2>Overview</h2>
+          <h2>Descripción</h2>
           <div class="readme-content">
             ${extension.readmeContent}
           </div>
         </div>
       ` : ''}
     `;
+    this.elements.detailContent.querySelector('img')?.addEventListener('error', event => event.target.remove());
     
     const installBtn = this.elements.detailContent.querySelector('.detail-install-btn');
     installBtn.addEventListener('click', () => {
@@ -488,11 +530,11 @@ export class ExtensionsPanel {
     });
     
     this.elements.listView.style.display = 'none';
-    this.elements.detailView.style.display = 'block';
+    this.elements.detailView.style.display = 'flex';
   }
 
   hideDetail() {
-    this.elements.listView.style.display = 'block';
+    this.elements.listView.style.display = 'flex';
     this.elements.detailView.style.display = 'none';
     this.selectedExtension = null;
   }
@@ -504,7 +546,7 @@ export class ExtensionsPanel {
     
     if (this.installedExtensions.has(id)) {
       // Uninstall
-      button.textContent = '⏳ Uninstalling...';
+      button.textContent = 'Desinstalando…';
       button.disabled = true;
       
       try {
@@ -513,7 +555,7 @@ export class ExtensionsPanel {
         this.updateInstalledCount();
         
         button.className = 'store-btn store-btn--install install-btn detail-install-btn';
-        button.textContent = '⬇️ Install';
+        button.textContent = 'Instalar';
         button.disabled = false;
         
         const card = this.container.querySelector(`[data-extension-id="${id}"]`);
@@ -522,11 +564,11 @@ export class ExtensionsPanel {
           const cardBtn = card.querySelector('.install-btn');
           if (cardBtn) {
             cardBtn.className = 'store-btn store-btn--install install-btn';
-            cardBtn.textContent = 'Install';
+            cardBtn.textContent = 'Instalar';
           }
         }
         
-        this.toast(`✓ Uninstalled ${extension.displayName}`);
+        this.toast(`${extension.displayName}: extensión desinstalada`);
         
         // Refrescar si estamos en "installed"
         if (this.currentCategory === 'installed') this.showInstalled();
@@ -538,14 +580,14 @@ export class ExtensionsPanel {
         
       } catch (error) {
         console.error(error);
-        button.textContent = '🗑️ Uninstall';
+        button.textContent = 'Desinstalar';
         button.disabled = false;
-        this.toast(`Failed to uninstall: ${error.message}`, true);
+        this.toast(`No se pudo desinstalar: ${error.message}`, true);
       }
       
     } else {
       // Install
-      button.textContent = '⏳ Installing...';
+      button.textContent = 'Instalando…';
       button.disabled = true;
       
       try {
@@ -556,7 +598,7 @@ export class ExtensionsPanel {
         this.updateInstalledCount();
         
         button.className = 'store-btn store-btn--uninstall installed install-btn detail-install-btn';
-        button.textContent = '🗑️ Uninstall';
+        button.textContent = 'Desinstalar';
         button.disabled = false;
         
         const card = this.container.querySelector(`[data-extension-id="${id}"]`);
@@ -565,11 +607,11 @@ export class ExtensionsPanel {
           const cardBtn = card.querySelector('.install-btn');
           if (cardBtn) {
             cardBtn.className = 'store-btn store-btn--uninstall installed install-btn';
-            cardBtn.textContent = 'Uninstall';
+            cardBtn.textContent = 'Desinstalar';
           }
         }
         
-        this.toast(`✓ ${extension.displayName} installed successfully`);
+        this.toast(`${extension.displayName}: extensión instalada`);
         
         // REFRESCAR TODOS LOS MANAGERS
         if (window.__themeManager) window.__themeManager.refreshExtensions();
@@ -577,9 +619,9 @@ export class ExtensionsPanel {
         if (window.__iconThemeManager) window.__iconThemeManager.init(); // Reload icons
       } catch (error) {
         console.error(error);
-        button.textContent = 'Install';
+        button.textContent = 'Instalar';
         button.disabled = false;
-        this.toast(`Failed to install: ${error.message}`, true);
+        this.toast(`No se pudo instalar: ${error.message}`, true);
       }
     }
   }
@@ -589,7 +631,7 @@ export class ExtensionsPanel {
   }
 
   updateExtensionCount(count) {
-    this.elements.extensionCount.textContent = `${count} extensions`;
+    this.elements.extensionCount.textContent = `${count} ${count === 1 ? 'extensión' : 'extensiones'}`;
   }
 
   updateInstalledCount() {
@@ -600,7 +642,7 @@ export class ExtensionsPanel {
 
   escape(str) {
       if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   truncate(str, length) {

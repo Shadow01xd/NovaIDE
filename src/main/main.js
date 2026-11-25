@@ -37,7 +37,7 @@ const lspManager = new LspManager()
 async function createWindow() {
   mainWin = new BrowserWindow({
     width: 1600, height: 950, minWidth: 1000, minHeight: 600,
-    backgroundColor: '#0d1117',
+    backgroundColor: '#101722',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

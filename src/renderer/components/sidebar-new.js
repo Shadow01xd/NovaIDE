@@ -5,6 +5,7 @@
  */
 import { FileManager } from './file-manager.js'
 import { ExtensionsPanel } from './ExtensionsPanel.js'
+import { icon } from '../utils/icons.js'
 
 export function createSidebar(container, state) {
   let fileManager = null
@@ -13,23 +14,11 @@ export function createSidebar(container, state) {
   
   // Renderizar estructura del sidebar
   container.innerHTML = `
-    <div class="sidebar-icons">
-      <button class="sidebar-icon-btn active" data-panel="explorer" title="Explorador (Ctrl+Shift+E)">
-        <svg viewBox="0 0 16 16" fill="currentColor" width="22" height="22">
-          <path d="M1.5 1h5.563l4 4H14.5A1.5 1.5 0 0 1 16 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 0 13.5v-11A1.5 1.5 0 0 1 1.5 1zM1 2.5v11a.5.5 0 0 0 .5.5h13a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.5-.5H6.5l-4-4H1.5a.5.5 0 0 0-.5.5z"/>
-        </svg>
-      </button>
-      <button class="sidebar-icon-btn" data-panel="search" title="Buscar (Ctrl+Shift+F)">
-        <svg viewBox="0 0 16 16" fill="currentColor" width="22" height="22">
-          <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.099zm-5.242 1.656a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11z"/>
-        </svg>
-      </button>
-      <button class="sidebar-icon-btn" data-panel="extensions" title="Extensiones (Ctrl+Shift+X)">
-        <svg viewBox="0 0 16 16" fill="currentColor" width="22" height="22">
-          <path d="M13 4.5a2.5 2.5 0 1 1 .702 1.737L6.97 9.604a2.518 2.518 0 0 1 0 .792l6.733 3.367a2.5 2.5 0 1 1-.671 1.341l-6.733-3.367a2.5 2.5 0 1 1 0-3.474l6.733-3.366A2.519 2.519 0 0 1 13 4.5z"/>
-        </svg>
-      </button>
-    </div>
+    <nav class="sidebar-icons" aria-label="Paneles del IDE">
+      <button type="button" class="sidebar-icon-btn active" data-panel="explorer" title="Explorador (Ctrl+Shift+E)" aria-label="Explorador" aria-controls="panel-explorer" aria-pressed="true">${icon('folder', 20)}</button>
+      <button type="button" class="sidebar-icon-btn" data-panel="search" title="Buscar (Ctrl+Shift+F)" aria-label="Buscar" aria-controls="panel-search" aria-pressed="false">${icon('search', 20)}</button>
+      <button type="button" class="sidebar-icon-btn" data-panel="extensions" title="Extensiones (Ctrl+Shift+X)" aria-label="Extensiones" aria-controls="panel-extensions" aria-pressed="false">${icon('extensions', 20)}</button>
+    </nav>
 
     <!-- Panel: Explorador (con FileManager) -->
     <div class="sidebar-panel" id="panel-explorer">
@@ -39,15 +28,15 @@ export function createSidebar(container, state) {
     <!-- Panel: Búsqueda -->
     <div class="sidebar-panel" id="panel-search" style="display:none">
       <div class="sidebar-header">
-        <span>BUSCAR EN ARCHIVOS</span>
+        <span>Buscar en archivos</span>
       </div>
       <div class="search-panel">
-        <input type="text" id="search-query" class="search-input" placeholder="Buscar…"/>
-        <input type="text" id="search-replace" class="search-input" placeholder="Reemplazar…" style="margin-top:6px"/>
+        <input type="text" id="search-query" class="search-input" placeholder="Buscar…" aria-label="Buscar en archivos abiertos"/>
+        <input type="text" id="search-replace" class="search-input" placeholder="Reemplazar…" aria-label="Texto de reemplazo" style="margin-top:6px"/>
         <div class="search-opts">
-          <label><input type="checkbox" id="search-case"/> Aa</label>
-          <label><input type="checkbox" id="search-regex"/> .*</label>
-          <label><input type="checkbox" id="search-word"/> W</label>
+          <label title="Distinguir mayúsculas"><input type="checkbox" id="search-case" aria-label="Distinguir mayúsculas"/> Aa</label>
+          <label title="Expresión regular"><input type="checkbox" id="search-regex" aria-label="Expresión regular"/> .*</label>
+          <label title="Palabra completa"><input type="checkbox" id="search-word" aria-label="Palabra completa"/> W</label>
         </div>
         <div id="search-results" class="search-results"></div>
       </div>
@@ -56,7 +45,7 @@ export function createSidebar(container, state) {
     <!-- Panel: Extensiones -->
     <div class="sidebar-panel" id="panel-extensions" style="display:none">
       <div class="sidebar-header">
-        <span>EXTENSIONES</span>
+        <span>Extensiones</span>
       </div>
       <div id="ext-store-host" style="flex:1;overflow:hidden;display:flex;flex-direction:column;height:100%"></div>
     </div>
@@ -64,9 +53,14 @@ export function createSidebar(container, state) {
 
   // ── Función central de switch de paneles ──────────────────────────────
   function switchPanel(panelId) {
+    if (window.innerWidth <= 768 && container.classList.contains('sidebar-panel-open') && state.sidebarPanel === panelId) {
+      closeCompactSidebar()
+      return
+    }
     // Actualizar botones activos
     container.querySelectorAll('.sidebar-icon-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.panel === panelId)
+      b.setAttribute('aria-pressed', String(b.dataset.panel === panelId))
     })
 
     // Ocultar todos los paneles
@@ -77,6 +71,7 @@ export function createSidebar(container, state) {
     // Mostrar el panel objetivo
     const target = document.getElementById(`panel-${panelId}`)
     if (target) target.style.display = 'flex'
+    if (window.innerWidth <= 768) container.classList.add('sidebar-panel-open')
 
     state.sidebarPanel = panelId
 
@@ -112,9 +107,32 @@ export function createSidebar(container, state) {
     btn.addEventListener('click', () => switchPanel(btn.dataset.panel))
   })
 
+  function closeCompactSidebar() {
+    container.classList.remove('sidebar-panel-open')
+    container.querySelectorAll('.sidebar-panel').forEach(panel => { panel.style.display = 'none' })
+  }
+
+  document.addEventListener('click', (event) => {
+    if (window.innerWidth <= 768 && !container.contains(event.target)) closeCompactSidebar()
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && container.classList.contains('sidebar-panel-open')) {
+      closeCompactSidebar()
+      container.querySelector('.sidebar-icon-btn.active')?.focus()
+    }
+  })
+  window.matchMedia('(max-width: 768px)').addEventListener('change', ({ matches }) => {
+    if (matches) closeCompactSidebar()
+    else {
+      container.classList.remove('sidebar-panel-open')
+      const activePanel = document.getElementById(`panel-${state.sidebarPanel}`)
+      if (activePanel) activePanel.style.display = 'flex'
+    }
+  })
+
   // ── Escuchar eventos externos ─────────────────────────────────────────
   state.on('panelToggle', ({ panel }) => {
-    if (panel === 'search' || panel === 'extensions') switchPanel(panel)
+    if (panel === 'explorer' || panel === 'search' || panel === 'extensions') switchPanel(panel)
   })
 
   // ── Inicializar FileManager ─────────────────────────────────────────────
@@ -259,6 +277,11 @@ export function createSidebar(container, state) {
     if (fileManager) {
       fileManager.refreshTree()
     }
+  })
+
+  // Folder selection from the welcome view/native menu must update this explorer too.
+  state.on('projectFolderChanged', (folder) => {
+    if (folder && fileManager && fileManager.currentFolder !== folder) fileManager.loadProject(folder)
   })
 
   // ── Inicialización ─────────────────────────────────────────────────────
