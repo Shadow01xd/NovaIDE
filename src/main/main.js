@@ -1,11 +1,14 @@
 // src/main/main.js
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net, screen } = require('electron')
 const path = require('path')
 const fs   = require('fs')
 const os   = require('os')
 const { applyUnifiedDiff } = require('./tools/apply-diff')
 const { getCommandRejection } = require('./security/command-whitelist')
 const workspaceGuard = require('./security/workspace-guard')
+const { createInlineCompletionService } = require('./ai/inline-completion')
+const { createWindowChrome } = require('./window-chrome.cjs')
+const { registerAgentWorkspaceIpc } = require('./agent-workspace-ipc.cjs')
 
 // Rejects an agent operation whose paths fall outside the open project.
 function guard(paths, opts) {
@@ -15,6 +18,7 @@ function guard(paths, opts) {
 const { LspManager } = require('./lsp/lsp-manager')
 
 const VITE_DEV_URL = 'http://localhost:5173'
+if (process.platform === 'win32') app.setAppUserModelId('com.nvcode.app')
 async function isViteRunning() {
   try {
     const http = require('http')
@@ -30,57 +34,77 @@ let mainWin
 let previewWin = null
 let previewWatcher = null
 let previewWatcherRoot = null
+let previewWatcherWindow = null
 let previewReloadTimer = null
+const windowChrome = createWindowChrome({ app, BrowserWindow, ipcMain, Menu, getMainWindow: () => mainWin })
 
 const lspManager = new LspManager()
+
+function createWindowSender(window) {
+  // BrowserWindow.webContents is a native getter that throws after destruction.
+  // Keep the originating window, so late callbacks cannot target its replacement.
+  return (channel, ...args) => {
+    if (!window || window.isDestroyed()) return false
+    const contents = window.webContents
+    if (!contents || contents.isDestroyed()) return false
+    contents.send(channel, ...args)
+    return true
+  }
+}
 
 async function createWindow() {
   mainWin = new BrowserWindow({
     width: 1600, height: 950, minWidth: 1000, minHeight: 600,
-    backgroundColor: '#101722',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    backgroundColor: '#000000',
+    icon: path.join(__dirname, app.isPackaged ? '../../dist/renderer/branding/nvcode-mark.png' : '../../public/branding/nvcode-mark.png'),
+    frame: false,
+    autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Chromium presents foreground frames at the monitor's native vsync cadence.
+      // Keep normal background throttling instead of drawing a hidden IDE continuously.
+      backgroundThrottling: true,
     },
   })
 
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Archivo', submenu: [
-      { label: 'Abrir carpeta…', accelerator: 'CmdOrCtrl+Shift+O', click: () => mainWin.webContents.send('menu:openFolder') },
-      { label: 'Nuevo archivo',  accelerator: 'CmdOrCtrl+N',       click: () => mainWin.webContents.send('menu:newFile') },
-      { label: 'Guardar',        accelerator: 'CmdOrCtrl+S',       click: () => mainWin.webContents.send('menu:save') },
-      { label: 'Guardar como…',  accelerator: 'CmdOrCtrl+Shift+S', click: () => mainWin.webContents.send('menu:saveAs') },
-      { type: 'separator' },
-      { role: 'quit', label: 'Salir' },
-    ]},
-    { label: 'Editar', submenu: [
-      { label: 'Deshacer', accelerator: 'CmdOrCtrl+Z', click: () => mainWin.webContents.send('menu:undo') },
-      { label: 'Rehacer',  accelerator: 'CmdOrCtrl+Shift+Z', click: () => mainWin.webContents.send('menu:redo') },
-      { type: 'separator' },
-      { role: 'cut', label: 'Cortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Pegar' },
-    ]},
-    { label: 'Ver', submenu: [
-      { label: 'Explorador',   accelerator: 'CmdOrCtrl+B',         click: () => mainWin.webContents.send('menu:toggleExplorer') },
-      { label: 'Cerrar Explorador', accelerator: 'CmdOrCtrl+Shift+B', click: () => mainWin.webContents.send('menu:closeExplorer') },
-      { label: 'Terminal',     accelerator: 'CmdOrCtrl+`',        click: () => mainWin.webContents.send('menu:toggleTerminal') },
-      { label: 'Chat IA',      accelerator: 'CmdOrCtrl+Shift+L',  click: () => mainWin.webContents.send('menu:toggleAI') },
-      { label: 'Toggle Chat IA', accelerator: 'CmdOrCtrl+Alt+I',   click: () => mainWin.webContents.send('menu:toggleAI') },
-      { label: 'Extensiones',  accelerator: 'CmdOrCtrl+Shift+X',  click: () => mainWin.webContents.send('menu:toggleExtensions') },
-      { label: 'Buscar',       accelerator: 'CmdOrCtrl+Shift+F',  click: () => mainWin.webContents.send('menu:toggleSearch') },
-      { type: 'separator' },
-      { role: 'reload' }, { role: 'toggleDevTools' },
-    ]},
-  ]))
+  const createdWindow = mainWin
+  const sendToRenderer = createWindowSender(createdWindow)
+  let previousDisplayTiming = ''
+  const publishDisplayTiming = () => {
+    const timing = getDisplayTiming(createdWindow)
+    if (!timing) return
+    const key = JSON.stringify(timing)
+    if (key === previousDisplayTiming) return
+    if (sendToRenderer('display:timing', timing)) previousDisplayTiming = key
+  }
+  createdWindow.on('move', publishDisplayTiming)
+  createdWindow.webContents.on('did-finish-load', () => { previousDisplayTiming = ''; publishDisplayTiming() })
+  screen.on('display-metrics-changed', publishDisplayTiming)
+  createdWindow.once('closed', () => screen.removeListener('display-metrics-changed', publishDisplayTiming))
 
-  if (await isViteRunning()) {
-    mainWin.loadURL(VITE_DEV_URL)
-    mainWin.webContents.openDevTools({ mode: 'detach' })
+  windowChrome.attachWindow(createdWindow)
+
+  const devServerRunning = !app.isPackaged && await isViteRunning()
+  if (createdWindow.isDestroyed()) return
+  const contents = createdWindow.webContents
+  if (contents.isDestroyed()) return
+  if (devServerRunning) {
+    createdWindow.loadURL(VITE_DEV_URL)
+    if (process.env.NVCODE_DEVTOOLS === '1') contents.openDevTools({ mode: 'detach' })
   } else {
-    mainWin.loadFile(path.join(__dirname, '../../dist/renderer/index.html'))
+    createdWindow.loadFile(path.join(__dirname, '../../dist/renderer/index.html'))
   }
 }
+
+function getDisplayTiming(window) {
+  if (!window || window.isDestroyed()) return null
+  const display = screen.getDisplayMatching(window.getBounds())
+  return { displayId: display.id, refreshRate: display.displayFrequency || null, scaleFactor: display.scaleFactor }
+}
+
+ipcMain.handle('display:getTiming', (event) => getDisplayTiming(BrowserWindow.fromWebContents(event.sender)))
 
 app.whenReady().then(() => {
   const { protocol } = require('electron')
@@ -154,7 +178,9 @@ app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) creat
 // ── File System ──────────────────────────────────────────────────────────────
 ipcMain.handle('dialog:openFolder', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-  return r.canceled ? null : r.filePaths[0]
+  if (r.canceled) return null
+  const folder = r.filePaths[0]
+  return folder
 })
 
 ipcMain.handle('dialog:saveAs', async (_, defaultPath) => {
@@ -207,363 +233,13 @@ ipcMain.handle('fs:exists',     async (_, p) => fs.existsSync(p))
 // ── AI Inline Completion (Universal) ──────────────────────────────────────────
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 
-function buildInlinePrompt({ prefix, suffix, language, filePath, extendedContext, currentLine, beforeCursor, structuralContext }) {
-  // Sistema inteligente según lenguaje y contexto
-  const isHTML = language === 'html'
-  const isJavaScript = language === 'javascript' || language === 'typescript'
-  const isPython = language === 'python'
-  
-  return {
-    system: `
-Eres un motor de autocompletado de nivel profesional como Cursor/Windsurf.
-
-PRINCIPIOS FUNDAMENTALES:
-1. Analiza el contexto completo del archivo
-2. Entiende el flujo lógico del código
-3. Proporciona continuaciones naturales y coherentes
-4. Para HTML: si escribe "html" o "htm", da el documento completo
-5. Para otros lenguajes: da continuaciones lógicas con múltiples líneas si es necesario
-6. NUNCA expliques lo que haces, solo da el código
-7. Mantén la sintaxis y estilo del lenguaje
-8. NUNCA dupliques texto que ya existe después del cursor
-9. Si el sufijo ya contiene cierres/tags, evita repetirlos
-10. Para HTML, respeta jerarquía de etiquetas abiertas/cerradas
-11. La continuación empieza EXACTAMENTE donde terminó el cursor: no repitas palabras ni frases que ya estén en la misma línea antes del cursor (incl. si el usuario dejó una palabra a medias)
-
-CONTEXTO COMPLETO: Usa todo el contexto del archivo para sugerencias inteligentes.
-SALTOS DE LÍNEA: Son válidos y necesarios para código multilinea.
-
-EJEMPLOS INTELIGENTES:
-- HTML "html" → Documento HTML completo con estructura moderna
-- JavaScript "const arr = [" → Array multilinea con elementos
-- Python "def " → Función completa con lógica
-- Cualquier lenguaje: Continúa el flujo lógico del código
-
-SÉ INTELIGENTE, NO LIMITADO.
-`.trim(),
-
-    user: `
-=== CONTEXTO COMPLETO ===
-Archivo: ${filePath || 'sin-nombre'}
-Lenguaje: ${language}
-Línea actual: ${currentLine}
-
-=== CÓDIGO ANTES DEL CURSOR (ventana reciente) ===
-${prefix}
-
-=== CÓDIGO DESPUÉS DEL CURSOR (ventana reciente) ===
-${suffix}
-
-=== TEXTO INMEDIATAMENTE ANTES DEL CURSOR ===
-"${beforeCursor}"
-
-=== VENTANA LOCAL (líneas alrededor del cursor) ===
-${typeof extendedContext === 'string' && extendedContext.trim().length > 0
-  ? extendedContext.trim().slice(-5500)
-  : '(sin ventana local; usa prefix/suffix)'}
-
-=== CONTEXTO ESTRUCTURAL (JSON) ===
-${structuralContext ? JSON.stringify(structuralContext, null, 2) : 'Sin contexto estructural'}
-
-=== TAREA ===
-Basado en el análisis completo del contexto, proporciona la continuación lógica y natural del código.
-
-${isHTML ? 'Si es "html" o "htm", proporciona el documento HTML completo y moderno. En otros casos HTML, completa sin duplicar etiquetas o cierres que ya estén en el sufijo.' : 'Proporciona la continuación lógica del código.'}
-
-${isHTML ? `MODO HTML ESTRICTO:
-- Si structuralContext.inElementContent es true: estás dentro del CONTENIDO de una etiqueta ya abierta (no abras otra etiqueta del mismo nombre; ej. no pongas <a> si ya hay un <a> abierto: solo continúa el texto y luego un solo </a> si falta).
-- Si structuralContext.inOpeningTag es true: completa atributos o el cierre > de esa etiqueta, sin abrir etiquetas nuevas innecesarias.
-- Una sola línea de continuación salvo que el contexto pida varias líneas claras.
-- PROSA EN ESPAÑOL (p, h1–h6, span, li…): respeta espacios entre palabras; tras artículos/preposiciones (un, una, el, la, de, y, a, en, con, por, para) la siguiente palabra va separada. No pegues palabras ("de untexto" está mal; debe ser "de un texto").
-- Si el usuario escribe frases tipo "viajes a …" o "enlace a …", prioriza: (1) nombre de lugar o continuación natural en español, o (2) un <a href="URL_REAL"> con URL creíble — evita href="" vacío salvo que el sufijo ya lo tenga.
-- Si solo falta cerrar la etiqueta de texto, sugiere </p> (o el cierre correcto del openTagsChain) sin relleno innecesario.` : ''}
-
-${isJavaScript ? 'Para JavaScript, usa sintaxis moderna y buenas prácticas.' : ''}
-${isPython ? 'Para Python, sigue PEP8 y usa tipado cuando sea apropiado.' : ''}
-
-=== RESPUESTA ===
-Proporciona ÚNICAMENTE el código que debe ir después de "${beforeCursor}":
-`.trim()
-  }
-}
-
-function sanitizeInlineText(text) {
-  if (!text) return ''
-
-  console.log('[sanitizeInlineText] Input:', {
-    text: text.substring(0, 300) + (text.length > 300 ? '...' : ''),
-    length: text.length,
-    containsHTML: /<[^>]*>/g.test(text)
-  })
-
-  let out = String(text)
-    .replace(/\r/g, '') // Eliminar carriage returns
-    .replace(/^```[\w-]*\n?/gm, '') // Eliminar bloques de código
-    .replace(/```$/gm, '')
-    .replace(/^`+|`+$/g, '')
-    .trimEnd()
-
-  // Eliminar texto explicativo pero de forma más inteligente
-  const explanatoryPatterns = [
-    /Como el texto antes del cursor es[^]*$/gim,
-    /te proporcionaré[^]*$/gim,
-    /Te proporcionaré[^]*$/gim,
-    /Aquí está[^]*$/gim,
-    /Aquí tienes[^]*$/gim,
-    /htmlDocument[^]*$/gim,
-    /Document[^]*$/gim,
-    /^.*explicación.*$/gim,
-    /^.*proporcionar.*$/gim,
-    /^.*completo.*$/gim,
-    /^[A-Za-z\s]+:.*$/gm,
-  ]
-
-  for (const pattern of explanatoryPatterns) {
-    out = out.replace(pattern, '')
-  }
-
-  // Detectar si es un documento HTML completo
-  const isHTMLDocument = out.includes('<!DOCTYPE') || out.includes('<html')
-  
-  if (isHTMLDocument) {
-    console.log('[sanitizeInlineText] HTML document detected, PRESERVING structure and newlines')
-    // Para documentos HTML, PRESERVAR estructura y saltos de línea COMPLETAMENTE
-    // Solo limpiar espacios excesivos pero mantener \n
-    out = out
-      .replace(/>\s+</g, '>\n<') // Asegurar saltos de línea entre etiquetas
-      .replace(/([>])\s+/g, '$1\n') // Saltos después de etiquetas de cierre
-      .replace(/\s+([<])/g, '\n$1') // Saltos antes de etiquetas de apertura
-      .replace(/\n\s*\n/g, '\n') // Reducir múltiples saltos a uno
-      .replace(/^\s+|\s+$/g, '') // Limpiar inicio y fin
-      .trim()
-  } else if (/<[^>]*>/g.test(out)) {
-    // Para fragmentos HTML, preservar etiquetas y estructura.
-    // Si quitamos tags, el ghost text queda inútil para autocomplete HTML.
-    console.log('[sanitizeInlineText] HTML fragment detected, preserving tags')
-    out = out
-      .replace(/\n\s*\n/g, '\n')
-      .replace(/^\s+|\s+$/g, '')
-      .trim()
-  } else {
-    // Para código normal, PRESERVAR estructura y saltos de línea
-    console.log('[sanitizeInlineText] Normal code detected, preserving structure')
-    out = out
-      .replace(/[ \t]+/g, ' ') // Limpiar tabs y espacios múltiples
-      .replace(/^[ \t]+/gm, '') // Limpiar inicio de líneas
-      .replace(/[ \t]+$/gm, '') // Limpiar fin de líneas
-      .trim()
-  }
-
-  // Rechazar solo si contiene texto explicativo obvio
-  if (/explicación|proporcionar|como el texto|htmlDocument/i.test(out) && out.length > 50) {
-    console.warn('[sanitizeInlineText] Contains explanatory text, rejecting')
-    return ''
-  }
-
-  // Límites más permisivos
-  if (!isHTMLDocument && out.length > 800) {
-    console.warn('[sanitizeInlineText] Result too long for non-HTML, truncating')
-    out = out.substring(0, 800)
-  }
-
-  // Para documentos HTML, permitir hasta 1000 caracteres
-  if (isHTMLDocument && out.length > 1000) {
-    console.warn('[sanitizeInlineText] HTML document too long, truncating')
-    out = out.substring(0, 1000)
-  }
-
-  if (!out.trim()) return ''
-  if (/^(claro|sure|aquí|here|por supuesto)/i.test(out.trim())) return ''
-
-  console.log('[sanitizeInlineText] Output:', {
-    text: out.substring(0, 150) + (out.length > 150 ? '...' : ''),
-    length: out.length,
-    lineBreaks: (out.match(/\n/g) || []).length,
-    isHTMLDocument
-  })
-
-  return out
-}
-
-async function requestInlineOpenAICompatible({ baseUrl, apiKey, model, prompt }) {
-  const url = `${baseUrl.replace(/\/$/, '')}/chat/completions` 
-
-  // Validar y formatear API key
-  let formattedApiKey = apiKey || ''
-  if (formattedApiKey && !formattedApiKey.startsWith('sk-')) {
-    // Si no empieza con sk-, podría ser un formato diferente, lo usamos como está
-    // Algunas APIs usan diferentes prefijos o ninguno
-  }
-
-  const headers = {
-    'Content-Type': 'application/json',
-  }
-
-  // Solo agregar Authorization si hay una API key
-  if (formattedApiKey) {
-    headers['Authorization'] = `Bearer ${formattedApiKey}`
-  }
-
-  // Aumentar timeout para fetch - especialmente para DeepSeek
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 40000) // 40 segundos timeout
-
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        temperature: 0.2, // Un poco de creatividad para mejores sugerencias
-        max_tokens: 1000, // Aumentado significativamente para respuestas completas
-        stream: false,
-        messages: [
-          { role: 'system', content: prompt.system },
-          { role: 'user', content: prompt.user },
-        ],
-      }),
-      signal: controller.signal,
-    })
-
-    clearTimeout(timeoutId)
-
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '')
-      console.error(`API Error ${res.status}:`, txt)
-      
-      // Mensajes específicos para errores comunes
-      if (res.status === 401) {
-        throw new Error('API key inválida o no configurada')
-      } else if (res.status === 429) {
-        throw new Error('Límite de velocidad de la API alcanzado')
-      } else if (res.status >= 500) {
-        throw new Error('Error del servidor API - intenta de nuevo')
-      } else {
-        throw new Error(`HTTP ${res.status}: ${txt}`)
-      }
-    }
-
-    const data = await res.json()
-    return data?.choices?.[0]?.message?.content || ''
-  } catch (err) {
-    clearTimeout(timeoutId)
-    
-    if (err.name === 'AbortError') {
-      throw new Error('Timeout de la API - intenta de nuevo')
-    }
-    
-    throw err
-  }
-}
-
-// ── AI Inline Completion (Universal) ──────────────────────────────────────────
-ipcMain.handle('ai:inlineComplete', async (_, payload) => {
-  try {
-    console.log('[ai:inlineComplete] === REQUEST START ===')
-    console.log('[ai:inlineComplete] Payload:', {
-      model: payload?.model,
-      language: payload?.language,
-      filePath: payload?.filePath,
-      currentLine: payload?.currentLine,
-      beforeCursor: payload?.beforeCursor,
-      prefixLength: payload?.prefix?.length || 0,
-      suffixLength: payload?.suffix?.length || 0,
-      extendedContextLength: payload?.extendedContext?.length || 0,
-      hasApiKey: !!payload?.apiKey
-    })
-
-    const settings = (() => {
-      try { 
-        const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8'))
-        return data
-      } catch (err) { 
-        return {} 
-      }
-    })()
-
-    // Usar el modelo desde el payload (viene del renderer) o fallback
-    const model = payload?.model || settings.aiModel || 'deepseek-chat'
-    
-    // Detectar automáticamente el baseUrl según el modelo
-    let baseUrl = settings.aiBaseUrl
-    if (!baseUrl) {
-      if (model.includes('llama') || model.includes('groq')) {
-        baseUrl = 'https://api.groq.com/openai/v1'
-      } else {
-        baseUrl = 'https://api.deepseek.com/v1'
-      }
-    }
-    
-    // Usar API key desde el payload (viene del renderer) o fallback a settings
-    const apiKey = payload?.apiKey || settings.aiApiKey || ''
-
-    console.log('[ai:inlineComplete] Config:', {
-      model,
-      baseUrl,
-      hasApiKey: !!apiKey,
-      apiKeyPrefix: apiKey ? apiKey.substring(0, 8) + '...' : 'none'
-    })
-
-    // Validaciones básicas
-    if (!baseUrl) {
-      console.warn('[ai:inlineComplete] No baseUrl configured')
-      return ''
-    }
-
-    if ((model.includes('llama') || model.includes('groq')) && !apiKey) {
-      console.warn('[ai:inlineComplete] No API key configured for Groq')
-      return ''
-    }
-
-    if (model.includes('deepseek') && !apiKey) {
-      console.warn('[ai:inlineComplete] No API key configured for DeepSeek')
-      return ''
-    }
-
-    console.log('[ai:inlineComplete] Building prompt...')
-    const prompt = buildInlinePrompt(payload || {})
-    console.log('[ai:inlineComplete] Prompt built, system length:', prompt.system.length)
-    console.log('[ai:inlineComplete] Prompt built, user length:', prompt.user.length)
-
-    console.log('[ai:inlineComplete] Calling API...')
-    let result = ''
-    if (model.includes('llama') || model.includes('groq')) {
-      result = await requestInlineOpenAICompatible({ baseUrl, apiKey, model, prompt })
-    } else {
-      result = await requestInlineOpenAICompatible({ baseUrl, apiKey, model, prompt })
-    }
-
-    console.log('[ai:inlineComplete] Raw result:', {
-      result: result ? (result.length > 200 ? result.substring(0, 200) + '...' : result) : 'empty',
-      length: result?.length || 0
-    })
-
-    console.log('[ai:inlineComplete] Sanitizing result...')
-    const sanitized = sanitizeInlineText(result)
-    console.log('[ai:inlineComplete] Sanitized result:', {
-      sanitized: sanitized ? (sanitized.length > 200 ? sanitized.substring(0, 200) + '...' : sanitized) : 'empty',
-      length: sanitized?.length || 0
-    })
-
-    console.log('[ai:inlineComplete] === REQUEST END ===')
-    return sanitized
-  } catch (err) {
-    console.error('[ai:inlineComplete] ERROR:', err.message)
-    
-    // Mensajes específicos para errores comunes
-    if (err.message.includes('timeout') || err.message.includes('AbortError')) {
-      console.warn('[ai:inlineComplete] Timeout - la API está tardando demasiado')
-    } else if (err.message.includes('401') || err.message.includes('API key')) {
-      console.warn('[ai:inlineComplete] Error de autenticación - revisa tu API key')
-    } else if (err.message.includes('429')) {
-      console.warn('[ai:inlineComplete] Demasiadas peticiones - espera un momento')
-    } else if (err.message.includes('500')) {
-      console.warn('[ai:inlineComplete] Error del servidor - intenta de nuevo')
-    }
-    
-    return ''
-  }
+const inlineCompletion = createInlineCompletionService({
+  readSettings: () => {
+    try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8')) } catch { return {} }
+  },
 })
+ipcMain.handle('ai:inlineComplete', (event, payload) => inlineCompletion.complete(event.sender, payload))
+ipcMain.on('ai:inlineCancel', (event, requestId) => inlineCompletion.cancel(event.sender, requestId))
 ipcMain.handle('fs:saveFile',   async (_, p, c) => { fs.writeFileSync(p, c, 'utf-8'); return true })
 ipcMain.handle('fs:copyFile',   async (_, s, d) => { fs.copyFileSync(s, d); return true })
 ipcMain.handle('fs:stat',       async (_, p) => { const st = fs.statSync(p); return { isDirectory: st.isDirectory() } })
@@ -644,6 +320,7 @@ ipcMain.handle('ai:chat', async (_, { messages, model = 'deepseek-coder' }) => {
 
 // Streaming — emite 'ai:token' para cada chunk
 ipcMain.handle('ai:stream', async (_, { messages, model = 'deepseek-coder', reqId }) => {
+  const sendToRenderer = createWindowSender(mainWin)
   try {
     const res = await fetch('http://127.0.0.1:11434/api/chat', {
       method: 'POST',
@@ -665,13 +342,13 @@ ipcMain.handle('ai:stream', async (_, { messages, model = 'deepseek-coder', reqI
           const obj = JSON.parse(line)
           const token = obj.message?.content || ''
           full += token
-          mainWin.webContents.send('ai:token', { reqId, token, done: obj.done })
+          sendToRenderer('ai:token', { reqId, token, done: obj.done })
         } catch {}
       }
     }
     return full
   } catch (err) {
-    mainWin.webContents.send('ai:token', { token: '', done: true, error: err.message, reqId })
+    sendToRenderer('ai:token', { token: '', done: true, error: err.message, reqId })
     throw err
   }
 })
@@ -687,6 +364,7 @@ ipcMain.handle('settings:set', (_, data) => {
 // ── Terminal (node-pty) ───────────────────────────────────────────────────────
 const ptys = {}
 ipcMain.handle('terminal:create', async (_, { id, cwd }) => {
+  const sendToRenderer = createWindowSender(mainWin)
   if (ptys[id]) { try { ptys[id].kill() } catch {} }
   try {
     const pty = require('node-pty')
@@ -695,8 +373,8 @@ ipcMain.handle('terminal:create', async (_, { id, cwd }) => {
       name: 'xterm-256color', cols: 120, rows: 30,
       cwd: cwd || os.homedir(), env: process.env,
     })
-    ptys[id].onData(data => mainWin.webContents.send('terminal:data', { id, data }))
-    ptys[id].onExit(()   => mainWin.webContents.send('terminal:exit', { id }))
+    ptys[id].onData(data => sendToRenderer('terminal:data', { id, data }))
+    ptys[id].onExit(()   => sendToRenderer('terminal:exit', { id }))
     return { ok: true }
   } catch (e) {
     return { ok: false, error: e.message }
@@ -714,201 +392,13 @@ ipcMain.handle('path:isAbsolute', (_, p) => path.isAbsolute(p))
 ipcMain.handle('path:dirname', (_, p) => path.dirname(p))
 ipcMain.handle('path:basename', (_, p) => path.basename(p))
 
-ipcMain.handle('agent:readFile', async (_, p, { startLine, endLine } = {}) => {
-  const blocked = guard([p])
-  if (blocked) return blocked
-  try {
-    let content = fs.readFileSync(p, 'utf-8')
-    if (typeof startLine === 'number' || typeof endLine === 'number') {
-      const lines = content.split('\n')
-      const start = Math.max(0, (startLine || 1) - 1)
-      const end = endLine || lines.length
-      content = lines.slice(start, end).join('\n')
-      return { success: true, content, totalLines: lines.length, range: { startLine: start + 1, endLine: Math.min(end, lines.length) } }
-    }
-    return { success: true, content, totalLines: content.split('\n').length }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:writeFile', async (_, p, c) => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  try {
-    fs.mkdirSync(path.dirname(p), { recursive: true })
-    fs.writeFileSync(p, c, 'utf-8')
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:createFile', async (_, p, c = '') => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  try {
-    fs.mkdirSync(path.dirname(p), { recursive: true })
-    fs.writeFileSync(p, c, 'utf-8')
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:deleteFile', async (_, p) => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  try {
-    const stat = fs.statSync(p)
-    if (stat.isDirectory()) {
-      fs.rmSync(p, { recursive: true, force: true })
-    } else {
-      fs.unlinkSync(p)
-    }
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:deleteDirectory', async (_, p) => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  if (workspaceGuard.isWorkspaceRoot(p)) {
-    return { success: false, error: 'El agente no puede borrar la carpeta raíz del proyecto.' }
-  }
-  try {
-    const stat = fs.statSync(p)
-    if (!stat.isDirectory()) {
-      return { success: false, error: "La ruta no es un directorio. Usa delete_file." }
-    }
-    fs.rmSync(p, { recursive: true, force: true })
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:listFiles', async (_, p) => {
-  const blocked = guard([p])
-  if (blocked) return blocked
-  try {
-    const entries = fs.readdirSync(p, { withFileTypes: true })
-    return {
-      success: true,
-      files: entries
-        .filter(e => !e.name.startsWith('.') || ['.gitignore','.env'].includes(e.name))
-        .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
-        .map(e => ({
-          name: e.name,
-          path: path.join(p, e.name),
-          isDirectory: e.isDirectory()
-        }))
-    }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:searchInFiles', async (_, query, dir) => {
-  const blocked = guard([dir])
-  if (blocked) return blocked
-  const results = []
-  function searchRecursive(currentDir) {
-    try {
-      const entries = fs.readdirSync(currentDir, { withFileTypes: true })
-      for (const entry of entries) {
-        const fullPath = path.join(currentDir, entry.name)
-        if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
-          searchRecursive(fullPath)
-        } else if (entry.isFile() && entry.name.match(/\.(js|ts|jsx|tsx|py|json|md|txt|html|css|scss|java|go|rs|c|cpp|h|hpp)$/)) {
-          try {
-            const content = fs.readFileSync(fullPath, 'utf-8')
-            if (content.includes(query)) {
-              const lines = content.split('\n')
-              const matches = []
-              lines.forEach((line, idx) => {
-                if (line.includes(query)) {
-                  matches.push({ line: idx + 1, text: line.trim().substring(0, 100) })
-                }
-              })
-              if (matches.length > 0) {
-                results.push({ path: fullPath, matches: matches.slice(0, 5) })
-              }
-            }
-          } catch {}
-        }
-      }
-    } catch {}
-  }
-  searchRecursive(dir)
-  return { success: true, results: results.slice(0, 20) }
-})
-
-ipcMain.handle('agent:createDir', async (_, p) => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  try {
-    fs.mkdirSync(p, { recursive: true })
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-// Snapshot recursivo de un directorio — usado por el sistema de checkpoints
-// Devuelve todos los archivos con su contenido para poder restaurarlos
-ipcMain.handle('agent:readDirRecursive', async (_, dirPath) => {
-  const blocked = guard([dirPath])
-  if (blocked) return blocked
-  const entries = []
-  const SKIP = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__'])
-  const MAX_SIZE = 2 * 1024 * 1024 // 2 MB por archivo
-  function walk(dir) {
-    try {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name.startsWith('.') && !['env','.env'].includes(entry.name)) continue
-        if (SKIP.has(entry.name)) continue
-        const full = path.join(dir, entry.name)
-        if (entry.isDirectory()) {
-          entries.push({ path: full, isDirectory: true })
-          walk(full)
-        } else {
-          try {
-            const stat = fs.statSync(full)
-            if (stat.size > MAX_SIZE) {
-              entries.push({ path: full, isDirectory: false, content: null, skipped: true })
-            } else {
-              entries.push({ path: full, isDirectory: false, content: fs.readFileSync(full, 'utf-8') })
-            }
-          } catch {
-            entries.push({ path: full, isDirectory: false, content: '' })
-          }
-        }
-      }
-    } catch {}
-  }
-  try {
-    entries.push({ path: dirPath, isDirectory: true }) // raíz
-    walk(dirPath)
-    return { success: true, entries }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
-})
-
-ipcMain.handle('agent:moveFile', async (_, src, dest) => {
-  const blocked = guard([src, dest], { write: true })
-  if (blocked) return blocked
-  try {
-    const destDir = path.dirname(dest)
-    if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
-    fs.renameSync(src, dest)
-    return { success: true }
-  } catch (e) {
-    return { success: false, error: e.message }
-  }
+registerAgentWorkspaceIpc({
+  ipcMain, app, workspaceGuard, getMainWindow: () => mainWin,
+  onWorkspaceChanged: root => {
+    lspManager.setWorkspaceRoot(root)
+    if (root) startPreviewWatcher(root)
+    else stopPreviewWatcher()
+  },
 })
 
 ipcMain.handle('agent:runCommand', async (_, command, cwd) => {
@@ -916,7 +406,7 @@ ipcMain.handle('agent:runCommand', async (_, command, cwd) => {
   if (rejection) {
     return { success: false, error: rejection, exitCode: 1 };
   }
-  const rootDir = cwd || workspaceGuard.getWorkspaceRoot()
+  const rootDir = cwd ? workspaceGuard.resolvePath(cwd) : workspaceGuard.getWorkspaceRoot()
   const blocked = guard([rootDir])
   if (blocked) return { ...blocked, exitCode: 1 }
 
@@ -934,161 +424,192 @@ ipcMain.handle('agent:runCommand', async (_, command, cwd) => {
 })
 
 // Versión con output en tiempo real usando spawn
-// Running dev servers — keyed by reqId so they can be killed
+// A ready server remains owned and stoppable until its process actually closes.
 const _runningServers = new Map()
 
 ipcMain.handle('agent:runCommandLive', (event, command, cwd, reqId) => {
   const rejection = getCommandRejection(command)
-  if (rejection) {
-    return { success: false, stdout: '', stderr: rejection, exitCode: 1 };
-  }
-  const blockedCwd = workspaceGuard.checkPaths([cwd || workspaceGuard.getWorkspaceRoot()])
-  if (blockedCwd) {
-    return { success: false, stdout: '', stderr: blockedCwd, exitCode: 1 };
-  }
+  const failure = error => ({ success: false, stdout: '', stderr: error, error, exitCode: 1, isServer: false })
+  if (rejection) return failure(rejection)
+  if (typeof reqId !== 'string' || !reqId.trim() || reqId.length > 200) return failure('Identificador de comando inválido.')
+  if (_runningServers.has(reqId)) return failure('Ya existe un servidor activo con este identificador.')
+  const sender = event.sender
+  if (!sender || sender.isDestroyed()) return failure('La ventana que inició el comando ya está cerrada.')
+  let rootDir
+  try {
+    rootDir = workspaceGuard.resolvePath(cwd || workspaceGuard.getWorkspaceRoot())
+    const blocked = workspaceGuard.checkPaths([rootDir])
+    if (blocked) return failure(blocked)
+    if (!fs.statSync(rootDir).isDirectory()) return failure('El directorio de trabajo no es una carpeta.')
+  } catch (error) { return failure(error.message) }
 
-  // Detect long-running dev server commands
   const isServer = /^(npm(\s+run)?\s+(dev|start|serve|preview)|yarn\s+(dev|start|serve|preview)|pnpm(\s+run)?\s+(dev|start|serve|preview)|npx\s+(vite|serve|http-server|live-server)|vite(\s|$)|python3?\s+-m\s+http\.server|node\s+.*(server|app)\.(js|ts|mjs)|deno\s+run)/i.test(command.trim())
 
   return new Promise((resolve) => {
     const { spawn } = require('child_process')
-    const rootDir = cwd || workspaceGuard.getWorkspaceRoot()
-    const proc = spawn(command, [], { cwd: rootDir, shell: true })
-    let stdout = '', stderr = '', settled = false, detectedPort = null
-
-    if (isServer) _runningServers.set(reqId, proc)
-
-    const settle = (exitCode, isServer = false) => {
+    let proc
+    try { proc = spawn(command, [], { cwd: rootDir, shell: true, windowsHide: true, detached: process.platform !== 'win32' }) }
+    catch (error) { resolve(failure(error.message)); return }
+    let stdout = '', stderr = '', settled = false, detectedPort = null, retainedBytes = 0
+    let outputTruncated = false, portText = '', probe = null, retryTimer = null, deadline = null, probeAttempt = 0
+    let stopPromise = null
+    const record = { proc, owner: sender, closed: false, stopping: false, stopError: null, stop: null }
+    if (isServer) _runningServers.set(reqId, record)
+    const send = (channel, payload) => { if (!sender.isDestroyed()) sender.send(channel, payload) }
+    const clearWaiting = () => {
+      clearTimeout(deadline)
+      clearTimeout(retryTimer)
+      deadline = retryTimer = null
+      probe?.destroy()
+      probe = null
+    }
+    const settle = ({ success, exitCode = null, error, signal } = {}) => {
       if (settled) return
       settled = true
-      _runningServers.delete(reqId)
-      resolve({ success: exitCode === 0 || isServer, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0, isServer, port: detectedPort })
+      clearWaiting()
+      resolve({ success: Boolean(success), stdout: stdout.trim(), stderr: stderr.trim(), exitCode,
+        isServer, port: detectedPort, outputTruncated, ...(error ? { error } : {}), ...(signal ? { signal } : {}) })
     }
+    const removeOwnership = () => {
+      if (_runningServers.get(reqId) === record) _runningServers.delete(reqId)
+      sender.removeListener('destroyed', onOwnerDestroyed)
+      clearWaiting()
+    }
+    record.stop = (reason = 'El comando fue detenido por el usuario.') => {
+      if (stopPromise) return stopPromise
+      if (record.closed) return Promise.resolve(true)
+      record.stopping = true
+      record.stopError = reason
+      clearWaiting()
+      stopPromise = new Promise(done => {
+        if (!Number.isInteger(proc.pid) || proc.pid <= 0) { done(false); return }
+        if (process.platform === 'win32') {
+          // Kill only this captured shell PID and its descendants. No shell
+          // interpolation or filesystem operation is involved.
+          let killer, timer
+          const finish = success => { clearTimeout(timer); done(success || record.closed) }
+          try {
+            killer = spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true })
+            killer.once('error', () => finish(false))
+            killer.once('close', code => finish(code === 0))
+            timer = setTimeout(() => { killer.kill(); finish(false) }, 5000)
+          } catch { finish(false) }
+        } else {
+          try { process.kill(-proc.pid, 'SIGTERM') }
+          catch (error) { done(error.code === 'ESRCH' || record.closed); return }
+          if (record.closed) { done(true); return }
+          const onClose = () => { clearTimeout(timer); done(true) }
+          const timer = setTimeout(() => {
+            proc.removeListener('close', onClose)
+            try { process.kill(-proc.pid, 'SIGKILL'); done(true) }
+            catch (error) { done(error.code === 'ESRCH' || record.closed) }
+          }, 1000)
+          proc.once('close', onClose)
+        }
+      })
+      return stopPromise
+    }
+    function onOwnerDestroyed() {
+      void record.stop('La ventana se cerró; el comando fue detenido.').then(stopped => {
+        settle({ success: false, error: stopped ? 'La ventana se cerró; el comando fue detenido.' : 'La ventana se cerró y no se pudo detener el comando.' })
+      })
+    }
+    sender.once('destroyed', onOwnerDestroyed)
 
-    const checkPort = (text) => {
-      if (detectedPort) return
-      const m = text.match(/https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/i)
-               || text.match(/[Ll]ocal(?:\s+Server)?[:\s]+https?:\/\/[^:]+:(\d+)/i)
-               || text.match(/[Rr]unning\s+(?:on|at)\s+.*:(\d{4,5})/i)
-               || text.match(/[Pp]ort[:\s]+(\d{4,5})/i)
-               || text.match(/:(\d{4,5})\s*[→\-–>]/i)
-      if (m) {
-        detectedPort = parseInt(m[1])
-        if (!event.sender.isDestroyed()) event.sender.send('agent:serverPort', { reqId, port: detectedPort })
-        if (isServer) setTimeout(() => settle(0, true), 600) // resolve soon after port found
+    const probePort = () => {
+      if (settled || record.closed || record.stopping || probe || !detectedPort) return
+      try {
+        const port = detectedPort
+        // Local development servers can bind exclusively to IPv4 or IPv6.
+        const socket = require('net').createConnection({ port, host: probeAttempt++ % 2 ? '::1' : '127.0.0.1' })
+        probe = socket
+        let completed = false
+        const finish = connected => {
+          if (completed) return
+          completed = true
+          if (probe === socket) probe = null
+          socket.destroy()
+          if (settled || record.closed || record.stopping) return
+          if (connected) {
+            if (port !== detectedPort) { probePort(); return }
+            send('agent:serverPort', { reqId, port })
+            settle({ success: true })
+          } else retryTimer = setTimeout(probePort, 150)
+        }
+        socket.once('connect', () => finish(true))
+        socket.once('error', () => finish(false))
+        socket.setTimeout(400, () => finish(false))
+      } catch { retryTimer = setTimeout(probePort, 150) }
+    }
+    const consume = (stream, chunk) => {
+      if (record.closed) return
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
+      const remaining = Math.max(0, 2 * 1024 * 1024 - retainedBytes)
+      const retained = bytes.subarray(0, remaining).toString('utf8')
+      if (retained) {
+        if (stream === 'stdout') stdout += retained
+        else stderr += retained
+        retainedBytes += Math.min(remaining, bytes.length)
+        send('agent:cmdOutput', { reqId, data: retained })
+      }
+      if (bytes.length > remaining) outputTruncated = true
+      if (!isServer || settled || record.stopping) return
+      // Keep enough uncolored text to recognize readiness across split chunks.
+      portText = (portText + bytes.toString('utf8').replace(/\x1b\[[0-9;]*m/g, '')).slice(-8192)
+      const candidates = [...portText.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})\b/gi),
+        ...portText.matchAll(/(?:listening|running|port)\b[^\r\n]{0,80}?(?:\bport\s*[:=]?\s*|:|\bon\s+)(\d{2,5})\b/gi)]
+      const match = candidates.sort((first, second) => second.index - first.index)
+        .find(candidate => Number(candidate[1]) > 0 && Number(candidate[1]) <= 65535)
+      if (match) {
+        detectedPort = Number(match[1])
+        probePort()
       }
     }
-
-    proc.stdout.on('data', (chunk) => {
-      const text = chunk.toString()
-      stdout += text
-      if (!event.sender.isDestroyed()) event.sender.send('agent:cmdOutput', { reqId, data: text })
-      if (isServer) checkPort(text)
+    proc.stdout?.on('data', chunk => consume('stdout', chunk))
+    proc.stderr?.on('data', chunk => consume('stderr', chunk))
+    proc.once('close', (code, signal) => {
+      record.closed = true
+      removeOwnership()
+      const error = record.stopping ? record.stopError : isServer ? 'El servidor terminó antes de publicar un puerto disponible.'
+        : code !== 0 ? `El comando terminó con código ${code ?? 'desconocido'}${signal ? ` (${signal})` : ''}.` : null
+      settle({ success: !record.stopping && !isServer && code === 0, exitCode: code, error, signal })
     })
-    proc.stderr.on('data', (chunk) => {
-      const text = chunk.toString()
-      stderr += text
-      if (!event.sender.isDestroyed()) event.sender.send('agent:cmdOutput', { reqId, data: text })
-      if (isServer) checkPort(text)
+    proc.once('error', error => {
+      const bytes = Buffer.from((stderr ? '\n' : '') + error.message)
+      const remaining = Math.max(0, 2 * 1024 * 1024 - retainedBytes)
+      stderr += bytes.subarray(0, remaining).toString('utf8')
+      retainedBytes += Math.min(remaining, bytes.length)
+      if (bytes.length > remaining) outputTruncated = true
+      removeOwnership()
+      settle({ success: false, exitCode: 1, error: error.message })
     })
-    proc.on('close', (code) => settle(code))
-    proc.on('error', (err) => settle(1))
-
-    // Safety timeouts
-    if (isServer) setTimeout(() => settle(0, true), 25000) // max 25s wait for server
-    else          setTimeout(() => settle(1),        60000) // 60s for normal commands
+    deadline = setTimeout(() => {
+      const error = isServer ? 'El servidor no publicó un puerto disponible en 25 segundos.' : 'El comando superó el límite de 60 segundos.'
+      void record.stop(error).then(stopped => settle({ success: false, error: error + (stopped ? ' El proceso fue detenido.' : ' No se pudo confirmar la detención del proceso.') }))
+    }, isServer ? 25000 : 60000)
   })
 })
 
-ipcMain.handle('agent:killServer', (_, reqId) => {
-  const proc = _runningServers.get(reqId)
-  if (!proc) return { success: false }
-  try { proc.kill('SIGTERM') } catch {}
-  _runningServers.delete(reqId)
-  return { success: true }
-})
-
-ipcMain.handle('agent:getProjectStructure', async (_, rootPath, maxDepth = 4) => {
-  const blocked = guard([rootPath])
-  if (blocked) return blocked
-  function buildTree(dir, depth) {
-    if (depth > maxDepth) return []
-    try {
-      return fs.readdirSync(dir, { withFileTypes: true })
-        .filter(e => !['node_modules', '.git', 'dist', '.next', '__pycache__', '.cache'].includes(e.name) && !e.name.startsWith('.'))
-        .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
-        .map(e => {
-          const full = path.join(dir, e.name)
-          return { name: e.name, path: full, isDirectory: e.isDirectory(), children: e.isDirectory() ? buildTree(full, depth + 1) : undefined }
-        })
-    } catch { return [] }
-  }
-  return { success: true, tree: buildTree(rootPath, 0) }
-})
-
-ipcMain.handle('agent:applyDiff', async (_, p, diffText) => {
-  const blocked = guard([p], { write: true })
-  if (blocked) return blocked
-  return applyUnifiedDiff(p, diffText)
-})
-
-ipcMain.handle('agent:searchReplace', async (_, filePath, search, replace) => {
-  const blocked = guard([filePath], { write: true })
-  if (blocked) return blocked
-  try {
-    if (!fs.existsSync(filePath)) return { success: false, error: `File not found: ${filePath}` }
-    const content = fs.readFileSync(filePath, 'utf-8')
-
-    // Pairs: [unicode, html-entity] — try both directions automatically
-    const ENTITY_PAIRS = [
-      ['©','&copy;'], ['®','&reg;'], ['™','&trade;'],
-      ['–','&ndash;'], ['—','&mdash;'],
-      ['"','&ldquo;'],['"','&rdquo;'],["'","&lsquo;"],["'","&rsquo;"],
-      ['<','&lt;'],['>','&gt;'],['&','&amp;'],
-    ]
-
-    function applyEntityTransform(s, direction) {
-      // direction: 0 = unicode→html, 1 = html→unicode
-      let r = s
-      for (const [uni, html] of ENTITY_PAIRS) {
-        if (direction === 0) r = r.split(uni).join(html)
-        else r = r.split(html).join(uni)
-      }
-      return r
-    }
-
-    // Try exact, then html-entity variant, then unicode variant
-    const candidates = [
-      [search, replace],
-      [applyEntityTransform(search, 0), applyEntityTransform(replace, 0)],  // unicode→html
-      [applyEntityTransform(search, 1), applyEntityTransform(replace, 1)],  // html→unicode
-      [search.trim(), replace.trim()],
-    ]
-
-    const match = candidates.find(([s]) => content.includes(s))
-    if (!match) {
-      // Include a small snippet near the first digit-year to help the model
-      const yearMatch = content.match(/20\d{2}/)
-      const ctx = yearMatch
-        ? `\nContexto en el archivo: ${JSON.stringify(content.slice(Math.max(0, yearMatch.index - 30), yearMatch.index + 50))}`
-        : ''
-      return {
-        success: false,
-        error: `Texto no encontrado: ${JSON.stringify(search.slice(0, 120))}${ctx}\nCopia el texto exacto del archivo (puede usar &copy; en lugar de © u otras entidades HTML).`
-      }
-    }
-
-    const [actualSearch, actualReplace] = match
-    const newContent = content.split(actualSearch).join(actualReplace)
-    fs.writeFileSync(filePath, newContent, 'utf-8')
-    return { success: true, content: newContent }
-  } catch (err) {
-    return { success: false, error: err.message }
-  }
+ipcMain.handle('agent:killServer', async (event, reqId) => {
+  const record = _runningServers.get(reqId)
+  if (!record || record.owner !== event.sender) return { success: false, error: 'No hay un servidor propio activo con este identificador.' }
+  const success = await record.stop()
+  if (success && _runningServers.get(reqId) === record) _runningServers.delete(reqId)
+  return { success, ...(success ? {} : { error: 'No se pudo detener el árbol de procesos del servidor.' }) }
 })
 
 // ── Helper: streaming SSE desde main process ─────────────────────────────────
-async function streamSSE(url, body, headers, reqId) {
+function withProviderTools(body, tools) {
+  if (tools == null || (Array.isArray(tools) && tools.length === 0)) return body
+  if (!Array.isArray(tools) || tools.length > 128 || tools.some(tool =>
+    tool?.type !== 'function' || !/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(tool.function?.name || '')
+    || !tool.function?.parameters || typeof tool.function.parameters !== 'object' || Array.isArray(tool.function.parameters))) {
+    throw new Error('Las definiciones de herramientas del proveedor no son válidas.')
+  }
+  return { ...body, tools, tool_choice: 'auto' }
+}
+
+async function streamSSE(url, body, headers, reqId, sendToRenderer) {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -1100,35 +621,111 @@ async function streamSSE(url, body, headers, reqId) {
   }
   const reader = res.body.getReader()
   const dec = new TextDecoder()
-  let buffer = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    
-    buffer += dec.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() // Mantener la última línea incompleta en el buffer
-
-    for (const line of lines) {
-      const trimmedLine = line.trim()
-      if (!trimmedLine || !trimmedLine.startsWith('data: ') || trimmedLine === 'data: [DONE]') continue
-      
-      try {
-        const jsonStr = trimmedLine.slice(6)
-        const parsed = JSON.parse(jsonStr)
-        const token = parsed.choices?.[0]?.delta?.content || ''
-        if (token) mainWin.webContents.send('ai:token', { token, done: false, reqId })
-      } catch (e) {
-        // Si falla el parseo, el buffer podría estar mal, pero seguimos con la siguiente línea
-        console.warn('[streamSSE] Parse error:', e.message, trimmedLine)
+  let buffer = '', content = '', reasoningContent = '', usage = null
+  let finishReason = null, streamDone = false
+  const calls = new Map(), callIds = new Map()
+  const declaredNames = new Set((body.tools || []).map(tool => tool.function.name))
+  const consumeLine = line => {
+    const trimmed = line.trim()
+    if (streamDone || !trimmed.startsWith('data:')) return
+    const data = trimmed.slice(5).trim()
+    if (!data) return
+    if (data === '[DONE]') { streamDone = true; return }
+    let parsed
+    try { parsed = JSON.parse(data) }
+    catch { throw new Error('El proveedor envió un fragmento de respuesta JSON incompleto o inválido.') }
+    if (parsed.error) throw new Error(parsed.error.message || String(parsed.error))
+    if (parsed.usage && typeof parsed.usage === 'object') usage = parsed.usage
+    const choice = parsed.choices?.[0]
+    if (!choice) return // Usage-only chunks carry no assistant delta.
+    if (choice.finish_reason) finishReason = choice.finish_reason
+    const delta = choice.delta || {}
+    if (delta.content != null && typeof delta.content !== 'string') throw new Error('El proveedor envió contenido de respuesta inválido.')
+    if (delta.reasoning_content != null && typeof delta.reasoning_content !== 'string') throw new Error('El proveedor envió razonamiento de respuesta inválido.')
+    if (delta.reasoning_content) reasoningContent += delta.reasoning_content
+    if (delta.content) {
+      content += delta.content
+      sendToRenderer('ai:token', { token: delta.content, done: false, reqId })
+    }
+    if (delta.tool_calls == null) return
+    if (!Array.isArray(delta.tool_calls)) throw new Error('El proveedor envió llamadas de herramienta inválidas.')
+    for (const part of delta.tool_calls) {
+      if (!part || (part.type && part.type !== 'function')) throw new Error('Tipo de llamada de herramienta no compatible.')
+      if (part.index != null && (!Number.isInteger(part.index) || part.index < 0)) throw new Error('Índice de llamada de herramienta inválido.')
+      if (part.id != null && (typeof part.id !== 'string' || !part.id)) throw new Error('Identificador de herramienta inválido.')
+      let call = part.index != null ? calls.get(part.index) : part.id ? callIds.get(part.id) : calls.size === 1 ? [...calls.values()][0] : null
+      if (!call) {
+        if (part.index == null && !part.id && calls.size) throw new Error('No se pudo identificar el fragmento de herramienta.')
+        const index = part.index ?? (calls.size ? Math.max(...calls.keys()) + 1 : 0)
+        call = { index, id: null, name: '', arguments: '' }
+        calls.set(index, call)
       }
+      if (part.id) {
+        if ((call.id && call.id !== part.id) || (callIds.has(part.id) && callIds.get(part.id) !== call)) throw new Error('La identidad de una herramienta cambió durante la respuesta.')
+        call.id = part.id
+        callIds.set(part.id, call)
+      }
+      const fn = part.function || {}
+      if (fn.name != null && typeof fn.name !== 'string') throw new Error('Nombre de herramienta inválido.')
+      if (fn.arguments != null && typeof fn.arguments !== 'string') throw new Error('Argumentos de herramienta inválidos.')
+      call.name += fn.name || ''
+      call.arguments += fn.arguments || ''
     }
   }
-  mainWin.webContents.send('ai:token', { token: '', done: true, reqId })
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += dec.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop()
+      for (const line of lines) consumeLine(line)
+    }
+    buffer += dec.decode()
+    if (buffer.trim()) consumeLine(buffer)
+  } finally { reader.releaseLock?.() }
+
+  // Validate the complete batch before publishing any executable tool JSON.
+  // A truncated second call must never cause the first call to run prematurely.
+  if (!finishReason || !['stop', 'tool_calls'].includes(finishReason)) {
+    throw new Error(finishReason === 'length'
+      ? 'El proveedor alcanzó el límite de salida antes de completar la respuesta. No se ejecutaron llamadas incompletas.'
+      : finishReason === 'content_filter'
+        ? 'El proveedor interrumpió la respuesta por su filtro de contenido. No se ejecutaron llamadas incompletas.'
+        : 'El proveedor cerró la respuesta sin confirmar que estuviera completa. No se ejecutaron llamadas incompletas.')
+  }
+  if ((calls.size || finishReason === 'tool_calls') && finishReason !== 'tool_calls') {
+    throw new Error('La respuesta terminó antes de completar las llamadas de herramienta; no se ejecutaron.')
+  }
+  if (finishReason === 'tool_calls' && !calls.size) throw new Error('La respuesta no incluyó la llamada de herramienta anunciada.')
+  const completedCalls = [...calls.values()].sort((first, second) => first.index - second.index).map(call => {
+    if (!call.id) throw new Error(`La llamada de ${call.name || '(sin nombre)'} no incluyó un identificador para devolver su resultado; no se ejecutó.`)
+    if (!declaredNames.has(call.name)) throw new Error(`El proveedor solicitó una herramienta no declarada: ${call.name || '(sin nombre)'}.`)
+    let params
+    try { params = JSON.parse(call.arguments) }
+    catch { throw new Error(`Los argumentos de ${call.name} están incompletos o no son JSON válido; no se ejecutó la herramienta.`) }
+    if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error(`Los argumentos de ${call.name} deben ser un objeto JSON.`)
+    return { tool: call.name, params, id: call.id, arguments: call.arguments }
+  })
+  // Preserve the provider's assistant envelope and IDs for the next request.
+  // Serializing calls into chat text alone loses the required tool_call_id
+  // pairing and prevents a real multi-step agent conversation.
+  const nativeMessage = {
+    role: 'assistant', content,
+    ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
+    ...(completedCalls.length ? { tool_calls: completedCalls.map(call => ({
+      id: call.id, type: 'function', function: { name: call.tool, arguments: call.arguments },
+    })) } : {}),
+  }
+  const metadata = { finishReason, ...(usage ? { usage } : {}) }
+  sendToRenderer('ai:token', { reqId, nativeMessage, metadata })
+  for (const { tool, params } of completedCalls) sendToRenderer('ai:token', { token: '\n' + JSON.stringify({ tool, params }) + '\n', done: false, reqId })
+  sendToRenderer('ai:token', { token: '', done: true, reqId })
+  return { message: nativeMessage, ...metadata }
 }
 
-ipcMain.handle('ai:streamDeepSeek', async (_, { messages, model, apiKey, reqId }) => {
+ipcMain.handle('ai:streamDeepSeek', async (_, { messages, model, apiKey, reqId, tools }) => {
+  const sendToRenderer = createWindowSender(mainWin)
   try {
     const cleanKey = (apiKey || "").trim();
     if (cleanKey.length < 15 && !cleanKey.startsWith('sk-')) {
@@ -1141,18 +738,19 @@ ipcMain.handle('ai:streamDeepSeek', async (_, { messages, model, apiKey, reqId }
 
     await streamSSE(
       'https://api.deepseek.com/chat/completions',
-      { model: targetModel, messages, stream: true, temperature: 0.3, max_tokens: 8192 },
+      withProviderTools({ model: targetModel, messages, stream: true, temperature: 0.3, max_tokens: 8192 }, tools),
       { 'Authorization': `Bearer ${cleanKey}` },
-      reqId
+      reqId, sendToRenderer
     )
   } catch (err) {
     console.error('[ai:streamDeepSeek] Error:', err.message);
-    mainWin.webContents.send('ai:token', { token: '', done: true, error: err.message, reqId })
+    sendToRenderer('ai:token', { token: '', done: true, error: err.message, reqId })
   }
 })
 
 // ── Groq API streaming ───────────────────────────────────────────────────────
-ipcMain.handle('ai:streamGroq', async (_, { messages, model, apiKey, reqId }) => {
+ipcMain.handle('ai:streamGroq', async (_, { messages, model, apiKey, reqId, tools }) => {
+  const sendToRenderer = createWindowSender(mainWin)
   try {
     const cleanKey = (apiKey || "").trim();
     const targetModel = (model && (model.includes('llama') || model.includes('mixtral') || model.includes('gemma'))) ? model : 'llama-3.3-70b-versatile';
@@ -1161,13 +759,13 @@ ipcMain.handle('ai:streamGroq', async (_, { messages, model, apiKey, reqId }) =>
 
     await streamSSE(
       'https://api.groq.com/openai/v1/chat/completions',
-      { model: targetModel, messages, stream: true, temperature: 0.3, max_tokens: 8192 },
+      withProviderTools({ model: targetModel, messages, stream: true, temperature: 0.3, max_tokens: 8192 }, tools),
       { 'Authorization': `Bearer ${cleanKey}` },
-      reqId
+      reqId, sendToRenderer
     )
   } catch (err) {
     console.error('[ai:streamGroq] Error:', err.message);
-    mainWin.webContents.send('ai:token', { token: '', done: true, error: err.message, reqId })
+    sendToRenderer('ai:token', { token: '', done: true, error: err.message, reqId })
   }
 })
 
@@ -1348,6 +946,7 @@ function stopPreviewWatcher() {
   } catch {}
   previewWatcher = null
   previewWatcherRoot = null
+  previewWatcherWindow = null
   if (previewReloadTimer) clearTimeout(previewReloadTimer)
   previewReloadTimer = null
 }
@@ -1356,10 +955,12 @@ function startPreviewWatcher(rootPath) {
   if (!rootPath) return
   const root = path.resolve(rootPath)
 
-  if (previewWatcher && previewWatcherRoot === root) return
+  if (previewWatcher && previewWatcherRoot === root && previewWatcherWindow === mainWin) return
   stopPreviewWatcher()
 
   previewWatcherRoot = root
+  previewWatcherWindow = mainWin
+  const sendToRenderer = createWindowSender(previewWatcherWindow)
 
   try {
     previewWatcher = fs.watch(root, { recursive: true }, (_eventType, filename) => {
@@ -1374,9 +975,7 @@ function startPreviewWatcher(rootPath) {
         try {
           if (previewWin && !previewWin.isDestroyed()) {
             previewWin.webContents.reloadIgnoringCache()
-          } else if (mainWin && !mainWin.isDestroyed()) {
-            mainWin.webContents.send('preview:reload')
-          }
+          } else sendToRenderer('preview:reload')
         } catch {}
       }, 150)
     })

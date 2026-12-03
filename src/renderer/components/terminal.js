@@ -2,6 +2,7 @@
 // Terminal con xterm.js (cargado desde CDN) + node-pty en el proceso main
 import { icon } from '../utils/icons.js'
 import { themeManager } from './ThemeManager.js'
+import { setSurfaceVisible, transitionSurfaceGroup, removeSurface } from '../utils/surface-motion.js'
 
 let termCounter = 0
 const terminals = {}
@@ -34,19 +35,47 @@ themeManager.addThemeChangeListener(() => {
 })
 
 export function createTerminalPanel(container, state) {
+  // The resize separator owns pointer capture and listeners for the panel lifetime.
+  // Keep the same node when the lazy terminal UI is mounted.
+  const resizeHandle = container.querySelector('#resize-terminal')
   container.innerHTML = `
     <div class="term-header">
       <div class="term-tabs" id="term-tabs"></div>
       <div class="term-actions">
-        <button class="term-icon-btn" id="btn-new-term" title="Nueva terminal" aria-label="Nueva terminal">${icon('filePlus')}</button>
-        <button class="term-icon-btn kill-btn" id="btn-kill-term" title="Cerrar terminal" aria-label="Cerrar terminal">${icon('trash')}</button>
-        <button class="term-icon-btn" id="btn-close-termbar" title="Ocultar terminal" aria-label="Ocultar terminal">${icon('chevronDown')}</button>
+        <div class="term-size-controls" role="group" aria-label="Tamaño de terminal">
+          <button type="button" class="term-icon-btn" id="btn-shrink-term" title="Reducir terminal" aria-label="Reducir terminal">${icon('minus', 15)}</button>
+          <button type="button" class="term-icon-btn" id="btn-grow-term" title="Ampliar terminal" aria-label="Ampliar terminal">${icon('plus', 15)}</button>
+          <button type="button" class="term-icon-btn" id="btn-maximize-term" title="Maximizar terminal" aria-label="Maximizar terminal" aria-pressed="false">${icon('maximize', 15)}</button>
+        </div>
+        <button type="button" class="term-icon-btn" id="btn-new-term" title="Nueva terminal" aria-label="Nueva terminal">${icon('filePlus')}</button>
+        <button type="button" class="term-icon-btn kill-btn" id="btn-kill-term" title="Cerrar terminal" aria-label="Cerrar terminal">${icon('trash')}</button>
+        <button type="button" class="term-icon-btn" id="btn-close-termbar" title="Ocultar terminal" aria-label="Ocultar terminal">${icon('chevronDown')}</button>
       </div>
     </div>
     <div class="term-body" id="term-body"></div>
   `
+  if (resizeHandle) container.prepend(resizeHandle)
+  state.emit('terminalLayoutRefresh')
 
   let activeTermId = null
+  let fitFrame = 0
+  function scheduleFit() {
+    if (fitFrame) return
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0
+      const active = terminals[activeTermId]
+      if (active?.container.clientHeight && active.container.clientWidth) {
+        try { active.fitAddon?.fit() } catch {}
+      }
+    })
+  }
+  const panelObserver = new ResizeObserver(scheduleFit)
+  panelObserver.observe(container.querySelector('.term-body'))
+  state.on('terminalLayoutChanged', scheduleFit)
+  state.on('panelToggle', ({ panel, open }) => { if (panel === 'terminal' && open) scheduleFit() })
+  for (const [id, action] of [['btn-shrink-term', 'shrink'], ['btn-grow-term', 'grow'], ['btn-maximize-term', 'maximize']]) {
+    container.querySelector('#' + id).addEventListener('click', () => state.emit('terminalResizeRequested', { action }))
+  }
 
   // Escuchar datos del proceso pty
   const unsubData = window.api.onTermData(({ id, data }) => {
@@ -74,6 +103,9 @@ export function createTerminalPanel(container, state) {
   })
 
   async function newTerminal() {
+    // Optional terminal resources download during startup without delaying the
+    // editor. Opening the panel waits for that existing download only once.
+    try { await window.terminalReady } catch {}
     // Verificar que xterm esté disponible (cargado desde CDN)
     if (!window.Terminal) {
       document.getElementById('term-body').innerHTML = `
@@ -159,26 +191,14 @@ export function createTerminalPanel(container, state) {
     });
 
     xterm.open(termEl)
-    try { fitAddon?.fit() } catch {}
 
     xterm.onData(data => window.api.termWrite(id, data))
     xterm.onResize(({ cols, rows }) => window.api.termResize(id, cols, rows))
 
     terminals[id] = { xterm, fitAddon, container: termEl }
 
-    // Resize observer
-    if (window.ResizeObserver) {
-      const ro = new ResizeObserver(() => { try { fitAddon?.fit() } catch {} })
-      ro.observe(termEl)
-    }
-
     addTermTab(id)
     switchTo(id)
-
-    // Forzar el ajuste inicial tras un pequeño delay para asegurar que el DOM esté listo
-    setTimeout(() => {
-      try { fitAddon?.fit() } catch(e) {}
-    }, 100)
   }
 
   function addTermTab(id) {
@@ -189,17 +209,18 @@ export function createTerminalPanel(container, state) {
     tab.textContent = `Terminal ${id}`
     tab.addEventListener('click', () => switchTo(id))
     tabs.appendChild(tab)
+    setSurfaceVisible(tab, true, { display: 'flex', distance: 4 })
   }
 
   function switchTo(id) {
     activeTermId = id
-    Object.entries(terminals).forEach(([tid, t]) => {
-      t.container.style.display = String(tid) === String(id) ? 'block' : 'none'
+    transitionSurfaceGroup(container.querySelector('#term-body'), Object.values(terminals).map(t => t.container), [terminals[id].container], { display: 'block' }).then(completed => {
+      if (completed && activeTermId === id) { scheduleFit(); terminals[id]?.xterm?.focus() }
     })
     document.querySelectorAll('.term-tab').forEach(t => {
       t.classList.toggle('active', t.dataset.id === String(id))
     })
-    try { terminals[id]?.fitAddon?.fit() } catch {}
+    scheduleFit()
     terminals[id]?.xterm?.focus()
   }
 
@@ -207,12 +228,16 @@ export function createTerminalPanel(container, state) {
 
   document.getElementById('btn-kill-term').addEventListener('click', async () => {
     if (activeTermId === null) return
-    await window.api.termKill(activeTermId)
-    terminals[activeTermId]?.xterm?.dispose()
-    terminals[activeTermId]?.container?.remove()
-    document.querySelector(`.term-tab[data-id="${activeTermId}"]`)?.remove()
-    delete terminals[activeTermId]
+    const closingId = activeTermId
+    const terminal = terminals[closingId]
+    await window.api.termKill(closingId)
+    const closing = terminal?.container
+    if (closing) removeSurface(closing).then(() => terminal.xterm.dispose())
+    const closingTab = document.querySelector(`.term-tab[data-id="${closingId}"]`)
+    if (closingTab) removeSurface(closingTab, { distance: 4 })
+    delete terminals[closingId]
     const remaining = Object.keys(terminals)
+    if (activeTermId !== closingId) return
     activeTermId = null
     if (remaining.length > 0) {
       switchTo(Number(remaining[remaining.length - 1]))

@@ -1,0 +1,145 @@
+{
+  "source": "public/branding/nvcode-mark.png",
+  "sourceSha256": "73a721a98daae03e961edcb43a10ffede58e344fb51243b99c49bc531fa3f530",
+  "sourceWidth": 1254,
+  "sourceHeight": 1254,
+  "sourceAlpha": {
+    "transparent": 1031407,
+    "translucent": 160409,
+    "opaque": 380700
+  },
+  "method": "Centered transparent square; premultiplied-alpha Lanczos3 resampling; no redraw or crop.",
+  "files": {
+    "16x16.png": {
+      "width": 16,
+      "height": 16,
+      "alpha": {
+        "transparent": 131,
+        "translucent": 93,
+        "opaque": 32
+      },
+      "bytes": 516,
+      "sha256": "c3a6303d9d1a6c161f552ccb6773173e523a53a7b3c8632cab4fc8fdf1bae098"
+    },
+    "24x24.png": {
+      "width": 24,
+      "height": 24,
+      "alpha": {
+        "transparent": 338,
+        "translucent": 150,
+        "opaque": 88
+      },
+      "bytes": 818,
+      "sha256": "282ada5345c930ab25e74f2a2324cb6569ef53d128e5450820e4797883519d8f"
+    },
+    "32x32.png": {
+      "width": 32,
+      "height": 32,
+      "alpha": {
+        "transparent": 621,
+        "translucent": 223,
+        "opaque": 180
+      },
+      "bytes": 1212,
+      "sha256": "557c17a999055a92d8b01960edd4a52f478a751c93cdce54456bc9b4e610b9d4"
+    },
+    "48x48.png": {
+      "width": 48,
+      "height": 48,
+      "alpha": {
+        "transparent": 1446,
+        "translucent": 408,
+        "opaque": 450
+      },
+      "bytes": 2177,
+      "sha256": "c87e0f246a9a69022e29c58db07b7f7f30104f34a1dc3a9e71d2d3a17151ab0d"
+    },
+    "64x64.png": {
+      "width": 64,
+      "height": 64,
+      "alpha": {
+        "transparent": 2608,
+        "translucent": 647,
+        "opaque": 841
+      },
+      "bytes": 3431,
+      "sha256": "4de54c48485fc64c1f4bf9d836bf43d09eda56f1cbc0f1849a4b74322cbbb3c1"
+    },
+    "128x128.png": {
+      "width": 128,
+      "height": 128,
+      "alpha": {
+        "transparent": 10606,
+        "translucent": 2089,
+        "opaque": 3689
+      },
+      "bytes": 10360,
+      "sha256": "50ecaf566dc39dbe7aca2c0eccb0b8b1cfaf5bf84c86c5c0201d06dec9e1b6a5"
+    },
+    "256x256.png": {
+      "width": 256,
+      "height": 256,
+      "alpha": {
+        "transparent": 42769,
+        "translucent": 7427,
+        "opaque": 15340
+      },
+      "bytes": 35493,
+      "sha256": "f7ec661d2136ab5032e1d5ae73bea701006e14a318f16a10081fca6f30edbf6f"
+    },
+    "512x512.png": {
+      "width": 512,
+      "height": 512,
+      "alpha": {
+        "transparent": 171641,
+        "translucent": 28089,
+        "opaque": 62414
+      },
+      "bytes": 132808,
+      "sha256": "aea3bd16d1cc47f2a5f062d3243ce5f72f52b5527927bdaba92dd7f3c205d987"
+    },
+    "1024x1024.png": {
+      "width": 1024,
+      "height": 1024,
+      "alpha": {
+        "transparent": 687252,
+        "translucent": 109343,
+        "opaque": 251981
+      },
+      "bytes": 496089,
+      "sha256": "8be47647d3345ceb86815aa981891d1dbc47399070f62ed8fe3920656da6177b"
+    },
+    "icon.png": {
+      "width": 1024,
+      "height": 1024,
+      "bytes": 496089,
+      "sha256": "8be47647d3345ceb86815aa981891d1dbc47399070f62ed8fe3920656da6177b"
+    },
+    "icon.ico": {
+      "sizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ],
+      "bytes": 54125,
+      "sha256": "feb665cfe7988eab5030280e536094f0d8c05086a0007444de16ab71dcaa2c9a"
+    },
+    "icon.icns": {
+      "sizes": [
+        16,
+        32,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "bytes": 852949,
+      "sha256": "39907f12a211109ba5c7ad01c4ae73ce5e28790f0f4bca9ee4b2cd7ee8ffe185"
+    }
+  }
+}

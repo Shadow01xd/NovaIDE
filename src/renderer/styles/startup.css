@@ -1,0 +1,49 @@
+/* Splash and destination share CSS-pixel viewport coordinates at every DPI. */
+html[data-startup="loading"], html[data-startup="loading"] body { background: #000; }
+html[data-startup="loading"] #app { visibility: hidden; }
+html[data-startup] .workbench-brand-mark,
+html[data-startup] .workbench-wordmark { visibility: hidden; }
+.workbench-brand-slot { display: block; flex: 0 0 32px; width: 32px; height: 32px; }
+.workbench-brand-mark { display: block; width: 100%; height: 100%; object-fit: contain; }
+.welcome-logo.welcome-logo-official { width: 104px; height: 104px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.welcome-logo-official img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+.startup { position: fixed; inset: 0; z-index: 2147483647; overflow: hidden; isolation: isolate; }
+.startup-backdrop { position: absolute; inset: 0; background: #000; }
+.startup-scene {
+  --mark-size: min(540px, 64vw, 70vh);
+  position: absolute; width: var(--mark-size); height: var(--mark-size);
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  opacity: 0;
+}
+.startup-planet { position: absolute; inset: 0; }
+.startup-mark {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; user-select: none;
+}
+.startup-reflection {
+  position: absolute; top: 74%; left: 0; width: 100%; height: 30%; overflow: hidden;
+  opacity: .4; mask-image: linear-gradient(#000 0%, #000b 45%, transparent 100%);
+  filter: blur(2px); pointer-events: none;
+}
+.startup-reflection-image { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleY(-1); }
+.startup-flight { position: fixed; top: 0; left: 0; transform-origin: 0 0; margin: 0; will-change: transform; }
+.startup-error {
+  position: absolute; top: 68%; left: 50%; transform: translateX(-50%);
+  width: min(440px, calc(100% - 48px)); color: #d8e5fc; text-align: center;
+  font: 13px/1.6 var(--font-ui, system-ui); animation: startup-arrive 180ms ease-out;
+}
+.startup-error h1 { font-size: 17px; font-weight: 600; margin-bottom: 7px; }
+.startup-error p { color: #a9bbd6; }
+.startup-error button {
+  display: inline-flex; align-items: center; justify-content: center; margin-top: 18px;
+  min-height: 36px; padding: 0 18px; background: #89b4ff; color: #071221;
+  border: 1px solid transparent; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
+}
+.startup-error button:hover { background: #b4cfff; }
+.startup-error button:focus-visible { outline: 2px solid #b4cfff; outline-offset: 4px; }
+.startup[data-phase="error"] .startup-scene { top: 39%; }
+@keyframes startup-arrive { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 768px) {
+  .welcome-logo.welcome-logo-official { width: 70px; height: 70px; }
+}

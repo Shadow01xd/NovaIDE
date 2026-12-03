@@ -29,6 +29,21 @@ contextBridge.exposeInMainWorld('api', {
   aiChat:   (msgs, model)  => ipcRenderer.invoke('ai:chat', { messages: msgs, model }),
   aiStream: (msgs, model, reqId) => ipcRenderer.invoke('ai:stream', { messages: msgs, model, reqId }),
   aiInlineComplete: (payload) => ipcRenderer.invoke('ai:inlineComplete', payload),
+  aiInlineCancel: (requestId) => ipcRenderer.send('ai:inlineCancel', requestId),
+  getDisplayTiming: () => ipcRenderer.invoke('display:getTiming'),
+  onDisplayTiming: (fn) => {
+    const listener = (_, timing) => fn(timing)
+    ipcRenderer.on('display:timing', listener)
+    return () => ipcRenderer.removeListener('display:timing', listener)
+  },
+  windowAction: (action) => ipcRenderer.invoke('window:action', action),
+  getWindowState: () => ipcRenderer.invoke('window:getState'),
+  onWindowState: (fn) => {
+    const listener = (_, state) => fn(state)
+    ipcRenderer.on('window:state', listener)
+    return () => ipcRenderer.removeListener('window:state', listener)
+  },
+  appMenuCommand: (id) => ipcRenderer.invoke('app-menu:command', id),
   onAiToken: (fn)          => {
     const wrapped = (_, d) => fn(d)
     ipcRenderer.on('ai:token', wrapped)
@@ -62,7 +77,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Menu events
   onMenu: (fn) => {
-    const events = ['openFolder','newFile','save','saveAs','toggleTerminal','toggleAI','toggleExtensions','toggleSearch','undo','redo']
+    const events = ['openFolder','newFile','save','saveAs','toggleExplorer','closeExplorer','toggleTerminal','toggleAI','toggleExtensions','toggleSearch','undo','redo']
     const listeners = events.map(e => {
       const w = () => fn(e)
       ipcRenderer.on(`menu:${e}`, w)
@@ -76,6 +91,18 @@ contextBridge.exposeInMainWorld('api', {
   setSettings: (d)   => ipcRenderer.invoke('settings:set', d),
 
   // AI Agent Tools (consolidated - use these instead of fs:* for agent operations)
+  agentSetWorkspace: (workspace) => ipcRenderer.invoke('agent:setWorkspace', workspace),
+  agentHistoryLoad: (workspace) => ipcRenderer.invoke('agent-history:load', workspace),
+  agentHistorySaveConversation: (workspace, conversation) => ipcRenderer.invoke('agent-history:saveConversation', workspace, conversation),
+  agentHistoryDeleteConversation: (workspace, id) => ipcRenderer.invoke('agent-history:deleteConversation', workspace, id),
+  agentCheckpointCreate: (workspace, options) => ipcRenderer.invoke('agent-history:checkpointCreate', workspace, options),
+  agentCheckpointAddPaths: (workspace, id, paths) => ipcRenderer.invoke('agent-history:checkpointAddPaths', workspace, id, paths),
+  agentCheckpointFinalize: (workspace, id, paths) => ipcRenderer.invoke('agent-history:checkpointFinalize', workspace, id, paths),
+  agentCheckpointMeta: (workspace, id, meta) => ipcRenderer.invoke('agent-history:checkpointMeta', workspace, id, meta),
+  agentCheckpointStats: (workspace, id, filePath, added, removed) => ipcRenderer.invoke('agent-history:checkpointStats', workspace, id, filePath, added, removed),
+  agentCheckpointRestore: (workspace, ids) => ipcRenderer.invoke('agent-history:checkpointRestore', workspace, ids),
+  agentCheckpointRemove: (workspace, ids) => ipcRenderer.invoke('agent-history:checkpointRemove', workspace, ids),
+  agentCheckpointClear: (workspace) => ipcRenderer.invoke('agent-history:checkpointClear', workspace),
   agentReadFile:            (p, opts)   => ipcRenderer.invoke('agent:readFile', p, opts),
   agentWriteFile:           (p, c)      => ipcRenderer.invoke('agent:writeFile', p, c),
   agentCreateFile:          (p, c)      => ipcRenderer.invoke('agent:createFile', p, c),
@@ -85,6 +112,7 @@ contextBridge.exposeInMainWorld('api', {
   agentSearch:              (q, d)      => ipcRenderer.invoke('agent:searchInFiles', q, d),
   agentCreateDir:           (p)         => ipcRenderer.invoke('agent:createDir', p),
   agentMoveFile:            (src, dest) => ipcRenderer.invoke('agent:moveFile', src, dest),
+  agentPreflightMove:       (src, dest) => ipcRenderer.invoke('agent:moveFile', src, dest, { validateOnly: true }),
   agentRunCommand:          (cmd, cwd)  => ipcRenderer.invoke('agent:runCommand', cmd, cwd),
   agentRunCommandLive:      (cmd, cwd, reqId) => ipcRenderer.invoke('agent:runCommandLive', cmd, cwd, reqId),
   onCmdOutput: (fn) => {
@@ -104,12 +132,12 @@ contextBridge.exposeInMainWorld('api', {
   agentReadDirRecursive:    (p)         => ipcRenderer.invoke('agent:readDirRecursive', p),
   
   // DeepSeek streaming
-  aiStreamDeepSeek: (msgs, model, apiKey, reqId) => 
-    ipcRenderer.invoke('ai:streamDeepSeek', { messages: msgs, model, apiKey, reqId }),
+  aiStreamDeepSeek: (msgs, model, apiKey, reqId, tools) =>
+    ipcRenderer.invoke('ai:streamDeepSeek', { messages: msgs, model, apiKey, reqId, tools }),
   
   // Groq streaming
-  aiStreamGroq: (msgs, model, apiKey, reqId) => 
-    ipcRenderer.invoke('ai:streamGroq', { messages: msgs, model, apiKey, reqId }),
+  aiStreamGroq: (msgs, model, apiKey, reqId, tools) =>
+    ipcRenderer.invoke('ai:streamGroq', { messages: msgs, model, apiKey, reqId, tools }),
 
   // Extension Store API (Marketplace)
   marketplaceSearch: (query) => ipcRenderer.invoke('marketplace:search', query),

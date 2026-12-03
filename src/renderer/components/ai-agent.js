@@ -11,7 +11,12 @@ import { escapeHtml, renderMarkdown } from "../utils/markdown.js";
 import { estimateTokens } from "../utils/token-counter.js";
 import { MemoryManager } from "../utils/memory-manager.js";
 import { checkpointManager } from "../utils/checkpoint-manager.js";
+import { AGENT_TOOLS, AGENT_EXECUTION_TOOLS, validateToolArguments, isEditRequest, extractDirectFileEdits } from "../utils/agent-tool-protocol.js";
+import { streamOllamaAgent } from "../utils/ollama-agent-stream.js";
+import { describeEditEvidence, assessRequestedEdits } from "../utils/edit-evidence.js";
 import { icon } from "../utils/icons.js";
+import { createFrameBatcher } from "../utils/frame-batcher.js";
+import { setSurfaceVisible, isSurfaceVisible, transitionSurfaceGroup, removeSurface } from "../utils/surface-motion.js";
 
 const generateId = () => Math.random().toString(36).substring(2, 11);
 
@@ -92,6 +97,10 @@ export class AIAgent {
     this.projectType = null; // Will be auto-detected
     this._streamIteration = 0;
     this._activeTurn = null;
+    this._readFiles = new Map();
+    this._conversationSaveQueue = Promise.resolve();
+    this._workspaceGeneration = 0;
+    this._conversationWorkspace = state.currentFolder || null;
 
     this.conversations = this.loadConversations();
   }
@@ -101,26 +110,67 @@ export class AIAgent {
   // ==========================================================================
 
   mount() {
-    this.ensureCheckpointStoreReady();
     this.render();
     this.attachEventListeners();
     this.updateUIState(); // garantizar estado inicial correcto
     this.loadModelList();
-    this.loadSession(); // Restaurar sesión si hay carpeta abierta
-    this.detectProjectType();
-    this.setupInlineCompletions();
+    this._sessionReady = this.loadSession();
+    this._sessionReady.catch(error => this.showStatus(error.message, "error"));
+    this._workspaceUnsubscribe = this.state.on("projectFolderChanged", () => {
+      this._sessionReady = this.changeWorkspace();
+      this._sessionReady.catch(error => this.showStatus(error.message, "error"));
+    });
+    window.addEventListener("beforeunload", () => {
+      void this.saveConversation().catch(error => console.error("[Nova AI] Persistencia:", error));
+      this._workspaceUnsubscribe?.();
+    }, { once: true });
     return this;
   }
 
   async ensureCheckpointStoreReady() {
-    try {
-      await checkpointManager.setWorkspace(this.state.currentFolder || null);
-    } catch (err) {
-      console.warn(
-        "[Nova AI] No se pudo inicializar el almacén de checkpoints:",
-        err,
-      );
+    const workspace = this.state.currentFolder || null;
+    if (window.api.agentSetWorkspace) {
+      const result = await window.api.agentSetWorkspace(workspace);
+      if (!result?.success) throw new Error(result?.error || "No se pudo abrir el proyecto para el agente.");
     }
+    await checkpointManager.setWorkspace(workspace);
+  }
+
+  async changeWorkspace() {
+    await this._restoreFinished;
+    const generation = ++this._workspaceGeneration;
+    this.stopGeneration();
+    await Promise.allSettled([...(this._inFlightTools || [])]);
+    await this.saveConversation();
+    await (this._conversationSaveQueue || Promise.resolve());
+    if (generation !== this._workspaceGeneration) return;
+    this._activeTurn = null;
+    this._currentCheckpointId = null;
+    this._readFiles = new Map();
+    this.projectType = null;
+    this.messages = [];
+    this.conversations = [];
+    this.activeConversation = null;
+    this._conversationWorkspace = this.state.currentFolder || null;
+    await this.loadSession(generation);
+    if (generation !== this._workspaceGeneration) return;
+    this.renderMessages();
+    const list = this.container.querySelector("#ai-history-list");
+    if (list) list.innerHTML = this.renderHistoryList();
+  }
+
+  rememberRead(filePath, content, partial = false) {
+    this._readFiles ||= new Map();
+    const key = String(filePath).replace(/\\/g, "/").toLowerCase();
+    this._readFiles.set(key, { content, partial, turn: this._activeTurn?.userMessageId });
+  }
+
+  async prepareProjectContext() {
+    if (!this.state.currentFolder) return;
+    const result = await window.api.agentGetProjectStructure(this.state.currentFolder, 3);
+    if (!result?.success) throw new Error(result?.error || "No se pudo explorar el proyecto.");
+    this._projectContext = this.formatFileTree(result.tree).slice(0, 14000);
+    await this.detectProjectType();
   }
 
   render() {
@@ -130,7 +180,6 @@ export class AIAgent {
         <div class="ai-agent-header">
           <div class="ai-tabs" role="group" aria-label="Vistas del asistente">
             <button class="ai-tab ${this.activeTab === "agent" ? "active" : ""}" aria-pressed="${this.activeTab === "agent"}" data-tab="agent">${icon('sparkles', 14)}Agente</button>
-            <button class="ai-tab ${this.activeTab === "chat" ? "active" : ""}" aria-pressed="${this.activeTab === "chat"}" data-tab="chat">Chat</button>
             <button class="ai-tab ${this.activeTab === "history" ? "active" : ""}" aria-pressed="${this.activeTab === "history"}" data-tab="history">Historial</button>
           </div>
           <div class="ai-header-actions">
@@ -353,15 +402,16 @@ export class AIAgent {
     const settingsBtn = this.container.querySelector("#ai-btn-settings");
     const settingsPanel = this.container.querySelector("#ai-settings-panel");
     const hideSettings = () => {
-      if (settingsPanel.matches(":popover-open")) settingsPanel.hidePopover();
-      settingsPanel.style.display = "none";
+      setSurfaceVisible(settingsPanel, false, { display: 'block' }).then(completed => {
+        if (completed && !isSurfaceVisible(settingsPanel) && settingsPanel.matches(':popover-open')) settingsPanel.hidePopover();
+      });
       settingsBtn.setAttribute("aria-expanded", "false");
     };
     const toggleSettings = (e) => {
       e.stopPropagation();
-      if (settingsPanel.style.display !== "none") return hideSettings();
-      settingsPanel.style.display = "block";
-      settingsPanel.showPopover?.();
+      if (isSurfaceVisible(settingsPanel)) return hideSettings();
+      setSurfaceVisible(settingsPanel, true, { display: 'block' });
+      if (!settingsPanel.matches(':popover-open')) settingsPanel.showPopover?.();
       const r = settingsBtn.getBoundingClientRect();
       const panel = settingsPanel.getBoundingClientRect();
       settingsPanel.style.left = Math.max(8, Math.min(r.right - panel.width, window.innerWidth - panel.width - 8)) + "px";
@@ -442,17 +492,18 @@ export class AIAgent {
     const attachBtn = this.container.querySelector("#ai-btn-attach");
     const contextMenu = this.container.querySelector("#ai-context-menu");
     const hideContextMenu = () => {
-      if (contextMenu.matches(":popover-open")) contextMenu.hidePopover();
-      contextMenu.style.display = "none";
+      setSurfaceVisible(contextMenu, false, { display: 'block' }).then(completed => {
+        if (completed && !isSurfaceVisible(contextMenu) && contextMenu.matches(':popover-open')) contextMenu.hidePopover();
+      });
       attachBtn.setAttribute("aria-expanded", "false");
     };
     attachBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (contextMenu.style.display !== "none") return hideContextMenu();
+      if (isSurfaceVisible(contextMenu)) return hideContextMenu();
       hideSettings();
       const r = attachBtn.getBoundingClientRect();
-      contextMenu.style.display = "block";
-      contextMenu.showPopover?.();
+      setSurfaceVisible(contextMenu, true, { display: 'block' });
+      if (!contextMenu.matches(':popover-open')) contextMenu.showPopover?.();
       const menu = contextMenu.getBoundingClientRect();
       contextMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.width - 8)) + "px";
       contextMenu.style.top = Math.max(8, r.top - menu.height - 8) + "px";
@@ -486,10 +537,13 @@ export class AIAgent {
     // History
     this.container
       .querySelector("#ai-btn-clear-history")
-      ?.addEventListener("click", () => {
+      ?.addEventListener("click", async () => {
         if (confirm("¿Eliminar todas las conversaciones guardadas?")) {
+          if (this.state.currentFolder) {
+            for (const conversation of this.conversations) await window.api.agentHistoryDeleteConversation(this.state.currentFolder, conversation.id);
+          }
           this.conversations = [];
-          this.saveConversations();
+          if (!this.state.currentFolder) await this.saveConversations();
           this.container.querySelector("#ai-history-list").innerHTML =
             this.renderHistoryList();
         }
@@ -521,6 +575,9 @@ export class AIAgent {
   }
 
   switchTab(tab) {
+    // Legacy callers may still request "chat"; both conversations and tools
+    // now live in the same agent surface, independently of the visible history.
+    tab = tab === "history" ? "history" : "agent";
     this.activeTab = tab;
     this.container
       .querySelectorAll(".ai-tab")
@@ -533,17 +590,12 @@ export class AIAgent {
     const historyView = this.container.querySelector("#ai-history-view");
     const floatInput = this.container.querySelector("#ai-floating-input");
 
+    const toolbar = this.container.querySelector('.ai-model-toolbar');
     if (tab === "history") {
-      chatView.style.display = "none";
-      historyView.style.display = "flex";
-      floatInput.style.display = "none";
       this.container.querySelector("#ai-history-list").innerHTML =
         this.renderHistoryList();
-    } else {
-      chatView.style.display = "flex";
-      historyView.style.display = "none";
-      floatInput.style.display = "flex";
     }
+    return transitionSurfaceGroup(this.container, [chatView, historyView, floatInput, toolbar], tab === 'history' ? [historyView] : [chatView, floatInput, toolbar], { display: 'flex' });
   }
 
   // ==========================================================================
@@ -673,8 +725,9 @@ export class AIAgent {
     const bar = this.container.querySelector("#ai-context-bar");
     const chips = this.container.querySelector("#ai-context-chips");
     if (!this.pendingContext) {
-      bar.style.display = "none";
-      chips.innerHTML = "";
+      setSurfaceVisible(bar, false, { display: 'block' }).then(completed => {
+        if (completed && !this.pendingContext) chips.innerHTML = '';
+      });
       return;
     }
 
@@ -683,7 +736,7 @@ export class AIAgent {
       selection: `Selección de ${this.pendingContext.file?.split(/[\\/]/).pop()}`,
       project: `Proyecto: ${this.pendingContext.folder?.split(/[\\/]/).pop()}`,
     };
-    bar.style.display = "block";
+    setSurfaceVisible(bar, true, { display: 'block' });
     chips.innerHTML = `
       <div class="ai-context-chip">
         ${icon(this.pendingContext.type === "project" ? "folder" : "file", 13)}
@@ -701,12 +754,7 @@ export class AIAgent {
   // ==========================================================================
 
   buildSystemPrompt() {
-    if (this.activeTab !== "agent") {
-      return `Eres Nova AI, un asistente de programación experto integrado en NVCode IDE.
-Responde siempre en ESPAÑOL. Sé conciso, preciso y usa bloques de código con el lenguaje correcto.
-Si el usuario pide código, dalo listo para usar, sin omitir partes importantes.`;
-    }
-
+    if (this.provider === "ollama") return this.buildOllamaSystemPrompt();
     if (this.mode === "planner") {
       return this.buildPlannerPrompt();
     }
@@ -723,12 +771,15 @@ Si el usuario pide código, dalo listo para usar, sin omitir partes importantes.
     }
 
     let prompt = `Eres Nova AI, el agente de ingeniería de software más avanzado del mundo, integrado en NVCode IDE.
-Tienes acceso completo al sistema de archivos, terminal y editor del usuario.
+Puedes explorar y modificar los archivos de la carpeta de proyecto abierta usando las herramientas del IDE.
 Tu misión: completar tareas de programación con código limpio, correcto y de producción.
+Cuando el usuario solicita un cambio, aplícalo directamente mediante herramientas. Un bloque de código en el chat no modifica ningún archivo y no completa la tarea. No pidas que copie o inserte el código. Resume únicamente las modificaciones que realmente se guardaron y los resultados observados.
 
 ${projectName ? `Proyecto activo: **${projectName}**` : ""}${projectHint}
 Carpeta: ${folder}
 Archivo abierto: ${file}
+Árbol actual del proyecto (las carpetas pueden explorarse con list_files):
+${this._projectContext || "Usa get_project_structure para explorar el proyecto abierto."}
 
 ════════════════════════════════════════
 PROTOCOLO DE EDICIÓN — CRÍTICO
@@ -736,9 +787,9 @@ PROTOCOLO DE EDICIÓN — CRÍTICO
 
 **ANTES DE EDITAR — árbol de decisión:**
 
-1. ¿Ya tienes el contenido del archivo en este contexto?
-   → SÍ: procede directamente a editar (NO uses read_file innecesariamente)
-   → NO: usa read_file PRIMERO, sin excepción
+1. Lee los archivos existentes con read_file o read_multiple_files EN ESTE TURNO antes de modificarlos.
+   → Una lectura fallida NO significa que el proyecto esté vacío. Corrige la ruta o explica el error.
+   → Conserva el código y las funciones existentes; no reconstruyas un proyecto porque una herramienta falló.
 
 2. ¿Qué tipo de cambio es?
    → Sustituir texto exacto (año, nombre, palabra): usa search_replace ← MÁS SIMPLE Y SEGURO
@@ -748,13 +799,14 @@ PROTOCOLO DE EDICIÓN — CRÍTICO
 
 3. apply_diff falló:
    → El error YA INCLUYE el contenido actual del archivo
-   → ⛔ NO leas el archivo de nuevo — el contenido está en el mensaje de error
-   → USA INMEDIATAMENTE write_file con el contenido completo corregido
-   → NUNCA reintentas apply_diff dos veces seguidas
+   → Si el contexto no coincide, vuelve a leer el archivo antes de editarlo.
+   → Comprueba el contenido actual y corrige el parche o usa search_replace con contexto exacto.
+   → No reescribas un archivo completo como respuesta automática a un error de parche.
 
 **EXPLORACIÓN:**
-- Usa list_files / get_project_structure solo si no sabes qué archivos existen
-- NO leas un archivo que ya está en el contexto de esta conversación
+- Explora las carpetas existentes, incluidas las carpetas ocultas y los documentos, antes de decidir qué cambiar.
+- read_file acepta rutas relativas a la carpeta del proyecto y rutas absolutas dentro del proyecto.
+- create_file solo crea archivos nuevos: nunca sobrescribe un archivo existente.
 - search_in_files para encontrar código específico en proyectos grandes
 
 **VERIFICACIÓN:**
@@ -767,7 +819,7 @@ AHORRO DE TOKENS — CRÍTICO
 
 1. **Lectura parcial:** Para archivos grandes (> 300 líneas), usa \`read_file\` con \`start_line\` y \`end_line\`.
 2. **Edición mínima:** Prefiere \`search_replace\` o \`apply_diff\`. Evita \`write_file\` con el archivo completo si el cambio es menor al 30%.
-3. **No repitas:** Si ya leíste un archivo en este turno o el anterior, no lo vuelvas a leer.
+3. **Contenido vigente:** Reutiliza lecturas de este turno si siguen vigentes; relee cuando haya cambios externos o errores de contexto.
 4. **Contexto selectivo:** Usa \`list_files\` y \`get_project_structure\` para orientarte antes de leer contenidos.
 
 ════════════════════════════════════════
@@ -812,8 +864,6 @@ HERRAMIENTAS
 🔧 ACCIONES:
   run_command          {"tool":"run_command","params":{"command":"npm install","cwd":"."}}
   open_file            {"tool":"open_file","params":{"path":"index.html"}}
-  insert_at_cursor     {"tool":"insert_at_cursor","params":{"text":"código"}}
-  replace_selection    {"tool":"replace_selection","params":{"text":"nuevo código"}}
 
 ════════════════════════════════════════
 GUÍA apply_diff — SOLO para cambios pequeños/medianos
@@ -834,7 +884,7 @@ REGLAS CRÍTICAS:
 - Los números de @@ deben ser EXACTOS — cuenta desde el read_file
 - Incluye 2-3 líneas de contexto único antes y después del cambio
 - Si el bloque a cambiar tiene líneas repetidas, usa más contexto para ser único
-- Si el diff falla → NO reintentas → usa write_file con el archivo completo
+- Si el diff falla, inspecciona el error y vuelve a leer el contexto antes de corregir el parche. Conserva las funciones existentes.
 - Para cambios en múltiples zonas distantes → múltiples bloques @@ en el mismo diff`;
 
     // Contexto del editor activo
@@ -855,13 +905,39 @@ REGLAS CRÍTICAS:
       }
 
       if (content.length < 8000) {
-        prompt += `\n\n⚠️ CONTENIDO COMPLETO YA DISPONIBLE — NO uses read_file para este archivo, ya lo tienes aquí:\n\`\`\`${lang}\n${content}\n\`\`\``;
+        prompt += `\n\nContenido actual del editor; usa read_file si necesitas confirmar la versión antes de editar:\n\`\`\`${lang}\n${content}\n\`\`\``;
       } else {
         prompt += `\n\n⚠️ Archivo grande (${lineCount} líneas, ${Math.round(content.length / 1024)}KB) — usa read_file si necesitas el contenido completo para editar.`;
       }
     }
 
     return prompt;
+  }
+
+  buildOllamaSystemPrompt() {
+    const filePath = this.state.currentFile;
+    const read = filePath && this._readFiles?.get(String(filePath).replace(/\\/g, "/").toLowerCase());
+    const criteria = read && !read.partial
+      ? assessRequestedEdits(this._activeTurn?.userRequest, [{ path: filePath, before: read.content, after: read.content }]).missing : [];
+    return `Eres Nova, el agente de programación de NVCode. Responde en español.
+Proyecto: ${this.state.currentFolder || "No hay carpeta abierta"}
+Archivo activo: ${this.state.currentFile || "Ninguno"}
+${this.mode === "planner" ? "Planifica brevemente la tarea y ejecuta los cambios solicitados." : "Ejecuta directamente los cambios que pide el usuario."}
+Usa las herramientas disponibles para leer, buscar, crear y modificar archivos reales del proyecto. Un bloque de código o un parche escrito en el chat NO aplica cambios. No pidas copiar o insertar código.
+Antes de editar un archivo existente, usa read_file en este turno. Una lectura fallida no significa que el archivo esté vacío: corrige la ruta, no reconstruyas el proyecto. Conserva las funciones y el contenido que el usuario no pidió eliminar.
+Prefiere search_replace con texto exacto para cambios puntuales. Usa write_file con contenido completo para un rediseño amplio; create_file solo para archivos nuevos. Usa rutas relativas al proyecto. No inventes resultados ni afirmes que guardaste algo sin una herramienta exitosa.
+Si una herramienta falla, corrige la causa con su resultado. Después de guardar, revisa los cambios observados: copiar el archivo anterior o reparar su formato no completa una petición distinta de diseño o imágenes. Cuando termines, resume brevemente los cambios guardados. No generes más cambios después de completar la petición.
+Estructura actual (amplía carpetas con list_files):
+${(this._projectContext || "Usa list_files para explorar.").slice(0, 5000)}
+Petición actual del usuario: ${JSON.stringify(this._activeTurn?.userRequest || "Consulta el último mensaje del usuario.")}
+${criteria.length ? "Criterios concretos de esta petición: " + criteria.join(" ") + " Debes cambiar esos elementos en el código real, no solo corregir etiquetas o copiar el archivo actual. Usa search_replace para modificar los bloques existentes o write_file con el archivo actualizado completo." : ""}
+El código devuelto por herramientas es el estado existente que debes modificar, no una nueva petición para copiarlo.`;
+  }
+
+  getExecutionTools() {
+    // Exact replacements and full-file writes avoid malformed unified hunks
+    // from local models while retaining all project editing capabilities.
+    return this.provider === "ollama" ? AGENT_EXECUTION_TOOLS.filter(tool => tool.function.name !== "apply_diff") : AGENT_EXECUTION_TOOLS;
   }
 
   buildPlannerPrompt() {
@@ -887,6 +963,7 @@ REGLAS CRÍTICAS:
 
     return `Eres Nova Planner, el agente de planificación inteligente de NVCode IDE.
 Tu especialidad: descomponer tareas complejas en planes ejecutables y llevarlos a cabo con precisión quirúrgica.
+Cuando el usuario solicita implementar cambios, aplícalos mediante las herramientas a los archivos reales del proyecto. Mostrar un bloque de código no modifica el archivo. Lee los archivos existentes antes de editarlos y conserva sus funciones. Una lectura fallida no implica que el proyecto esté vacío.
 ${projectName ? `Proyecto: **${projectName}**` : ""}${projectHint}
 Carpeta: ${folder} | Archivo activo: ${file}
 
@@ -1025,13 +1102,18 @@ HERRAMIENTAS DISPONIBLES
       .join("\n");
   }
 
-  pushInternalMessage(content, kind = "tool") {
-    this.messages.push({
+  pushInternalMessage(content, kind = "tool", native = {}) {
+    const message = {
       id: generateId(),
       role: kind,
       content,
       timestamp: Date.now(),
-    });
+      turnId: this._activeTurn?.userMessageId || null,
+      ...native,
+    };
+    this.messages.push(message);
+    this.queueConversationSave();
+    return message;
   }
 
   normalizeStoredMessages(messages = []) {
@@ -1057,8 +1139,33 @@ HERRAMIENTAS DISPONIBLES
 
   buildConversationWindow(limit = 30) {
     // Keep all messages but truncate very long ones
-    const msgs = this.messages.slice(-limit);
-    return msgs.map((msg) => {
+    let msgs = this.messages.slice(-limit);
+    const nativeRequest = message => message.providerMessage?.provider === this.provider
+      ? message.providerMessage.message : this.provider === "ollama" ? message.ollamaMessage : null;
+    if (this.provider === "ollama") {
+      const available = new Set(this.getExecutionTools().map(tool => tool.function.name));
+      const obsolete = new Set(msgs.filter(message => nativeRequest(message)?.tool_calls?.some(call => !available.has(call.function?.name))).map(message => message.id));
+      // Preserve old conversations on disk, but do not teach a local model to
+      // repeat native calls that are no longer part of its execution tools.
+      msgs = msgs.filter(message => !obsolete.has(message.id) && !obsolete.has(message.nativeParentId));
+    }
+    const nativeParents = new Set();
+    const result = msgs.map((msg) => {
+      const request = nativeRequest(msg);
+      if (request?.tool_calls?.length) {
+        const calls = request.tool_calls;
+        // Only send complete tool exchanges. A stopped turn may have saved the
+        // assistant request before all its tool results were available.
+        if (calls.every((call, index) => msgs.some(result => result.nativeParentId === msg.id && result.nativeToolIndex === index &&
+          (this.provider === "ollama" || result.nativeToolCallId === call.id)))) {
+          nativeParents.add(msg.id);
+          return JSON.parse(JSON.stringify(request));
+        }
+      }
+      if (nativeParents.has(msg.nativeParentId)) {
+        return this.provider === "ollama" ? { role: "tool", tool_name: msg.nativeToolName, content: msg.content }
+          : { role: "tool", tool_call_id: msg.nativeToolCallId, content: msg.content };
+      }
       const apiRole = msg.role === "tool" ? "user" : msg.role;
       let content =
         typeof msg.content === "string"
@@ -1079,8 +1186,10 @@ HERRAMIENTAS DISPONIBLES
         content = content.slice(-20000);
       }
 
-      return { ...msg, role: apiRole, content };
+      return { role: apiRole, content };
     });
+    if (this._contextSummary?.content) result.unshift({ role: "assistant", content: "RESUMEN PREVIO: " + this._contextSummary.content });
+    return result;
   }
 
   // ==========================================================================
@@ -1088,17 +1197,32 @@ HERRAMIENTAS DISPONIBLES
   // ==========================================================================
 
   async handleSend() {
-    if (this.isStreaming) return;
+    if (this.isStreaming || this._pendingSend || this._restoring || this._conversationNavigation || this._conversationDeletion) return;
     const input = this.container.querySelector("#ai-input");
     const text = input.value.trim();
     if (!text) return;
 
-    await this.ensureCheckpointStoreReady();
+    const pendingSend = {};
+    this._pendingSend = pendingSend;
+    try {
+      await this._sessionReady;
+      await this._toolDrain;
+      await this.ensureCheckpointStoreReady();
+      await this.prepareProjectContext();
+    } catch (error) {
+      if (this._pendingSend === pendingSend) this._pendingSend = null;
+      this.showStatus?.(error.message, "error");
+      return;
+    }
+    if (this._pendingSend !== pendingSend) return;
+    this._pendingSend = null;
 
     input.value = "";
     input.style.height = "auto";
 
     const fullText = this.buildUserMessage(text);
+    this.activeConversation ||= generateId();
+    this._readFiles = new Map();
     const userMessage = {
       id: generateId(),
       role: "user",
@@ -1106,22 +1230,42 @@ HERRAMIENTAS DISPONIBLES
       displayContent: text,
       checkpointId: null,
       timestamp: Date.now(),
+      status: "running",
     };
     this.messages.push(userMessage);
     const userEl = this.appendMessage(userMessage);
-    this._activeTurn = {
+    const turn = {
       userMessageId: userMessage.id,
       userMessageEl: userEl,
       checkpointId: null,
       startedAt: Date.now(),
+      workspace: this.state.currentFolder,
+      currentFile: this.state.currentFile,
+      editRequested: isEditRequest(text),
+      userRequest: text,
+      appliedPaths: new Set(),
+      editRecoveryAttempts: 0,
     };
+    this._activeTurn = turn;
 
     this.pendingContext = null;
     this.updateContextDisplay();
 
-    await this.streamResponse(0);
+    try {
+      await this.saveConversation();
+      if (this._activeTurn !== turn) return;
+      await this.streamResponse(0);
+    } catch (error) {
+      userMessage.status = "error";
+      userMessage.error = error.message;
+      this.appendSystemNote(`No se pudo completar el turno: ${error.message}`);
+    }
+    // Stop/new-conversation can allow another send before the old provider
+    // settles. Only the turn that still owns the conversation may save it.
+    if (this._activeTurn !== turn) return;
+    if (userMessage.status === "running") userMessage.status = "completed";
     this._activeTurn = null;
-    this.saveConversation();
+    await this.saveConversation();
   }
 
   // ==========================================================================
@@ -1132,10 +1276,42 @@ HERRAMIENTAS DISPONIBLES
     const MAX_ITER = this.state.settings?.maxIterations || 25;
 
     if (iteration === 0) {
+      this._streamGeneration = (this._streamGeneration || 0) + 1;
       this.abortController = new AbortController();
       this.isStreaming = true;
       this._currentCheckpointId = null; // Resetear para esta vuelta del usuario
+      this.lastToolCallsHash = null;
+      this.repetitionCount = 0;
+      this.processedEarlyCalls = new Set();
+      this._earlyCallPromises = new Map();
       this.updateUIState();
+    }
+
+    const controller = this.abortController;
+    const signal = controller?.signal;
+    const generation = this._streamGeneration;
+    const turn = this._activeTurn;
+    const ownsStream = () => this.abortController === controller &&
+      this._streamGeneration === generation && this._activeTurn === turn;
+    const isCurrent = () => ownsStream() && !signal?.aborted;
+    if (!isCurrent()) return;
+
+    // Give local models the real, current file before asking for an edit. This
+    // also records the observed version for stale-write and rollback checks.
+    if (iteration === 0 && turn?.editRequested && turn.currentFile) {
+      const call = { tool: "read_file", params: { path: turn.currentFile } };
+      if (["ollama", "deepseek", "groq"].includes(this.provider)) {
+        const contextId = generateId();
+        // File data is a tool result, not a second user request. Small local
+        // models otherwise tend to copy the document and forget the task.
+        const toolId = "read_" + contextId;
+        const nativeMessage = { role: "assistant", content: "", tool_calls: [{ id: toolId, type: "function", function: { name: "read_file", arguments: this.provider === "ollama" ? call.params : JSON.stringify(call.params) } }] };
+        this.messages.push({ id: contextId, role: "tool", content: "[Lectura del archivo activo]", timestamp: Date.now(), turnId: turn.userMessageId,
+          ...(this.provider === "ollama" ? { ollamaMessage: nativeMessage } : { providerMessage: { provider: this.provider, message: nativeMessage } }) });
+        Object.assign(call, { nativeParentId: contextId, nativeToolIndex: 0, nativeToolName: "read_file", nativeToolCallId: toolId });
+      }
+      await this.runToolCall(call, turn.userMessageEl, signal);
+      if (!isCurrent()) return;
     }
 
     this._streamIteration = iteration;
@@ -1145,75 +1321,163 @@ HERRAMIENTAS DISPONIBLES
     const TOKEN_LIMIT = 32000;
     const currentTokens = estimateTokens(this.messages);
     if (currentTokens > TOKEN_LIMIT * 0.8 && this.messages.length > 15) {
-      await this.summarizeOldContext();
+      await this.summarizeOldContext(isCurrent);
+      if (!isCurrent()) return;
     }
 
     if (iteration >= MAX_ITER) {
+      const user = this.messages.find(message => message.id === turn?.userMessageId);
+      if (user) user.status = "error";
       this.appendSystemNote(
         `Límite de iteraciones alcanzado (${MAX_ITER}). Puedes aumentar este límite en los ajustes del agente si la tarea es muy compleja.`,
       );
       return;
     }
 
-    const signal = this.abortController?.signal;
-    const reqId = ++this.reqCounter;
+    ++this.reqCounter;
     const historyWindow = this.buildConversationWindow();
     const fullMessages = [
       { role: "system", content: this.buildSystemPrompt() },
       ...historyWindow,
     ];
+    const draft = { id: generateId(), role: "assistant", content: "", status: "streaming", timestamp: Date.now(), turnId: turn?.userMessageId || null };
+    this.messages.push(draft);
+    let lastPersisted = Date.now();
 
     const msgEl = this.appendMessage("assistant", "", true);
     let fullResponse = "";
-    let pendingRender = false;
     let latestRendered = "";
+    const repaint = createFrameBatcher((response) => {
+      if (!isCurrent() || !msgEl.isConnected) return;
+      // Parse tools and render Markdown once per display frame, not per token.
+      // Switching to Historial must never change the running agent's behavior.
+      this.detectEarlyToolCalls(response, msgEl, signal);
+      const visible = this.getStreamingDisplay(response);
+      if (visible === latestRendered) return;
+      latestRendered = visible;
+      this.updateStreamingMessage(msgEl, visible);
+    });
+
+    const finalizeStopped = () => {
+      repaint.cancel();
+      if (this._streamGeneration !== generation || this._activeTurn !== turn || !msgEl.isConnected) return;
+      const content = msgEl.querySelector('.ai-msg-content');
+      if (!content) return;
+      content.classList.remove('streaming');
+      const visible = this.stripThoughts(this.stripToolCalls(fullResponse));
+      content.innerHTML = visible
+        ? renderMarkdown(visible)
+        : '<em class="ai-generation-stopped">Generación detenida</em>';
+      if (draft) {
+        draft.content = fullResponse;
+        draft.status = "interrupted";
+        this.queueConversationSave();
+      }
+    };
 
     try {
       const onToken = (tok) => {
-        if (signal?.aborted) return;
+        if (!isCurrent()) return;
         fullResponse += tok;
-
-        // Detección temprana en streaming
-        if (this.activeTab === "agent") {
-          this.detectEarlyToolCalls(fullResponse, msgEl, signal);
+        draft.content = fullResponse;
+        if (Date.now() - lastPersisted >= 750) {
+          lastPersisted = Date.now();
+          this.queueConversationSave();
         }
 
-        if (pendingRender) return;
-        pendingRender = true;
-        setTimeout(() => {
-          pendingRender = false;
-          if (signal?.aborted) return;
-          const visible = this.getStreamingDisplay(fullResponse);
-          if (visible === latestRendered) return;
-          latestRendered = visible;
-          this.updateStreamingMessage(msgEl, visible);
-        }, 33);
+        repaint.schedule(fullResponse);
       };
 
-      await this.streamWithRecovery(fullMessages, onToken, signal);
+      const outcome = await this.streamWithRecovery(fullMessages, onToken, signal);
+      if (outcome?.message && isCurrent()) {
+        if (this.provider === "ollama") {
+          draft.ollamaMessage = outcome.message;
+          draft.ollamaStats = { doneReason: outcome.doneReason, promptEvalCount: outcome.promptEvalCount, evalCount: outcome.evalCount, contextLength: outcome.contextLength };
+        } else draft.providerMessage = { provider: this.provider, message: outcome.message, metadata: outcome.metadata };
+      }
 
-      if (signal?.aborted) return;
+      if (!isCurrent()) {
+        if (signal?.aborted) finalizeStopped();
+        return;
+      }
 
-      const toolCalls =
-        this.activeTab === "agent" ? this.parseToolCalls(fullResponse) : [];
+      // Drain queued early tools before finalization, then retire this frame.
+      // The final Markdown render is immediate even if no animation frame ran.
+      repaint.flush();
+      repaint.cancel();
+      if (!isCurrent()) return;
+
+      const nativeMessage = draft.providerMessage?.message || draft.ollamaMessage;
+      const toolCalls = nativeMessage?.tool_calls?.length
+        ? nativeMessage.tool_calls.map((call, index) => ({ tool: call.function.name,
+          params: typeof call.function.arguments === "string" ? JSON.parse(call.function.arguments) : call.function.arguments,
+          nativeParentId: draft.id, nativeToolIndex: index, nativeToolName: call.function.name, nativeToolCallId: call.id }))
+        : this.parseToolCalls(fullResponse);
+      let appliedDirectly = false;
+      if (!toolCalls.length && turn?.editRequested) {
+        const proposedEdits = extractDirectFileEdits(fullResponse, {
+          workspace: turn.workspace, currentFile: turn.currentFile, userRequest: turn.userRequest,
+        });
+        if (proposedEdits.length) {
+          // Complete, explicitly targeted files from text-only models use the
+          // same guarded write/checkpoint path as native function calls.
+          let applied = 0;
+          for (const call of proposedEdits) {
+            if (!isCurrent()) return;
+            if (await this.runToolCall(call, msgEl, signal)) applied++;
+          }
+          if (!isCurrent()) return;
+          appliedDirectly = applied === proposedEdits.length;
+          if (appliedDirectly) draft.displayContent = "Cambios guardados en " + proposedEdits.map(call => call.params.path).join(", ") + ". Puedes restaurar el código desde tu mensaje.";
+        }
+      }
 
       // Finalizar mensaje
-      const visibleText = this.stripThoughts(this.stripToolCalls(fullResponse));
+      let visibleText = draft.displayContent || this.stripThoughts(this.stripToolCalls(fullResponse));
+      const assessment = turn?.editRequested ? assessRequestedEdits(turn.userRequest, [...(turn.observedEdits?.values() || [])]) : { missing: [] };
+      const incompleteChanges = Boolean(turn?.appliedPaths?.size && assessment.missing.length);
+      const needsEditRecovery = !toolCalls.length && turn?.editRequested && ((!appliedDirectly && !turn.appliedPaths?.size) || incompleteChanges);
+      if (needsEditRecovery) {
+        visibleText = incompleteChanges ? "El archivo se guardó, pero faltan cambios solicitados: " + assessment.missing.join(" ") : "El modelo todavía no ha aplicado cambios a los archivos.";
+        draft.displayContent = visibleText;
+      }
       latestRendered = visibleText;
       this.finalizeMessage(
         msgEl,
         visibleText ||
           (toolCalls.length ? "Usando herramientas para resolverlo..." : ""),
       );
-      this.messages.push({ role: "assistant", content: fullResponse });
+      draft.content = fullResponse;
+      draft.status = "completed";
+      await this.saveConversation();
+      if (!isCurrent()) return;
+
+      if (needsEditRecovery) {
+        if ((turn.editRecoveryAttempts || 0) < 2) {
+          turn.editRecoveryAttempts = (turn.editRecoveryAttempts || 0) + 1;
+          this.pushInternalMessage((incompleteChanges ? "La escritura anterior no completa la petición. Comparación real con el archivo original: " + assessment.summary + "\nPendiente: " + assessment.missing.join(" ") : "La solicitud requiere modificar los archivos reales. Tu respuesta anterior no aplicó el cambio.") + "\nUsa read_file para inspeccionar las rutas necesarias y después search_replace, apply_diff, write_file o create_file. No entregues un bloque para insertar manualmente. Conserva el código existente. No afirmes cambios de estilo o imágenes que no aparecen en los cambios observados. Si no puedes completar la edición, informa la limitación concreta.");
+          await this.streamResponse(iteration + 1);
+        } else {
+          draft.status = "error";
+          draft.error = incompleteChanges ? assessment.missing.join(" ") : "El modelo no ejecutó ninguna modificación.";
+          const user = this.messages.find(message => message.id === turn.userMessageId);
+          if (user) user.status = "error";
+          draft.displayContent = incompleteChanges ? "Se guardaron cambios, pero la petición sigue incompleta: " + assessment.missing.join(" ") + " Puedes restaurar el código desde tu mensaje." : "No se modificó ningún archivo: el modelo no ejecutó la edición después de dos reintentos. El código anterior se conserva.";
+          this.finalizeMessage(msgEl, draft.displayContent);
+          await this.saveConversation();
+        }
+        return;
+      }
 
       // ReAct loop
       if (toolCalls.length > 0) {
         // Repetition Guard
-        const hash = JSON.stringify(toolCalls);
+        const hash = JSON.stringify(toolCalls.map(({ tool, params }) => ({ tool, params })));
         if (hash === this.lastToolCallsHash) {
           this.repetitionCount++;
           if (this.repetitionCount >= 2) {
+            const user = this.messages.find(message => message.id === turn?.userMessageId);
+            if (user) user.status = "error";
             this.appendSystemNote(
               "DETECCIÓN DE BUCLE: El agente está repitiendo las mismas acciones. Deteniendo para evitar errores infinitos.",
             );
@@ -1240,36 +1504,40 @@ HERRAMIENTAS DISPONIBLES
         }
         // Esperar a que terminen las early (puede que sigan corriendo)
         if (earlyPromises.length) await Promise.allSettled(earlyPromises);
+        if (!isCurrent()) return;
         // Ejecutar las que no se procesaron early
         if (pendingCalls.length)
           await this.runToolCallsInParallel(pendingCalls, msgEl, signal);
+        if (!isCurrent()) return;
         // Limpiar para la siguiente iteración
         this._earlyCallPromises = new Map();
 
-        if (!signal?.aborted) {
+        if (isCurrent()) {
           await this.streamResponse(iteration + 1);
         }
       }
     } catch (err) {
+      repaint.cancel();
       if (err.name === "AbortError") {
-        const c = msgEl.querySelector(".ai-msg-content");
-        if (c) {
-          c.classList.remove("streaming");
-          const v = this.stripToolCalls(fullResponse);
-          c.innerHTML = v
-            ? renderMarkdown(v)
-            : '<em style="opacity:.5">Generación detenida</em>';
-        }
+        finalizeStopped();
         return;
       }
+      if (!isCurrent()) return;
       const c = msgEl.querySelector(".ai-msg-content");
       if (c) {
         c.classList.remove("streaming");
         c.innerHTML = `<span class="ai-error">❌ Error: ${escapeHtml(err.message)}</span>`;
       }
       console.error("[Nova AI]", err);
+      draft.content = fullResponse || `Error: ${err.message}`;
+      draft.status = "error";
+      draft.error = err.message;
+      const userMessage = this.messages.find(message => message.id === turn?.userMessageId);
+      if (userMessage) userMessage.status = "error";
+      this.queueConversationSave();
     } finally {
-      if (iteration === 0) {
+      repaint.cancel();
+      if (iteration === 0 && ownsStream()) {
         this.abortController = null;
         this.isStreaming = false;
         this.updateUIState();
@@ -1284,27 +1552,30 @@ HERRAMIENTAS DISPONIBLES
 
   // Ollama corre en localhost — fetch directo desde renderer funciona sin CORS
   async streamWithRecovery(messages, onToken, signal) {
+    let receivedTokens = false;
+    const receive = token => { if (token) receivedTokens = true; onToken(token); };
     try {
       if (this.provider === "ollama") {
-        await this.streamOllama(messages, onToken, signal);
+        return await this.streamOllama(messages, receive, signal);
       } else if (this.provider === "groq") {
-        await this.streamGroq(messages, onToken, signal);
+        return await this.streamGroq(messages, receive, signal);
       } else {
-        await this.streamDeepSeek(messages, onToken, signal);
+        return await this.streamDeepSeek(messages, receive, signal);
       }
     } catch (err) {
-      if (signal?.aborted || !this.isTransientStreamError(err)) throw err;
+      if (signal?.aborted || receivedTokens || !this.isTransientStreamError(err)) throw err;
       this.appendSystemNote(
         "Conexión inestable detectada. Reintentando la respuesta una vez…",
       );
       await new Promise((resolve) => setTimeout(resolve, 700));
+      if (signal?.aborted) return;
 
       if (this.provider === "ollama") {
-        await this.streamOllama(messages, onToken, signal);
+        return await this.streamOllama(messages, onToken, signal);
       } else if (this.provider === "groq") {
-        await this.streamGroq(messages, onToken, signal);
+        return await this.streamGroq(messages, onToken, signal);
       } else {
-        await this.streamDeepSeek(messages, onToken, signal);
+        return await this.streamDeepSeek(messages, onToken, signal);
       }
     }
   }
@@ -1326,40 +1597,13 @@ HERRAMIENTAS DISPONIBLES
   }
 
   async streamOllama(messages, onToken, signal) {
-    const res = await fetch("http://localhost:11434/api/chat", {
-      method: "POST",
-      signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: this.activeModel,
-        messages,
-        stream: true,
-        options: { temperature: 0.3 },
-      }),
-    }).catch(() => {
-      throw new Error(
-        "Ollama no está ejecutándose. Inicia Ollama o cambia de proveedor en Configuración.",
-      );
+    this._modelsWithoutNativeTools ||= new Set();
+    const model = this.activeModel;
+    return streamOllamaAgent({
+      model, messages, tools: this.getExecutionTools(), onToken, signal,
+      unsupportedTools: this._modelsWithoutNativeTools.has(model),
+      onUnsupportedTools: () => this._modelsWithoutNativeTools.add(model),
     });
-    if (!res.ok) throw new Error(`Ollama error ${res.status}`);
-    const reader = res.body.getReader(),
-      dec = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done || signal?.aborted) break;
-
-      buffer += dec.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          onToken(JSON.parse(line).message?.content || "");
-        } catch {}
-      }
-    }
   }
 
   async chat(messages) {
@@ -1393,7 +1637,7 @@ HERRAMIENTAS DISPONIBLES
       throw new Error(
         "API Key de DeepSeek no configurada. Abre ⚙ Configuración para añadirla.",
       );
-    await this._streamViaIPC("deepseek", messages, onToken, signal);
+    return await this._streamViaIPC("deepseek", messages, onToken, signal);
   }
 
   async streamGroq(messages, onToken, signal) {
@@ -1401,71 +1645,73 @@ HERRAMIENTAS DISPONIBLES
       throw new Error(
         "API Key de Groq no configurada. Abre ⚙ Configuración para añadirla.",
       );
-    await this._streamViaIPC("groq", messages, onToken, signal);
+    return await this._streamViaIPC("groq", messages, onToken, signal);
   }
 
   // Streaming a través del proceso principal via IPC + evento ai:token
   _streamViaIPC(provider, messages, onToken, signal) {
+    if (signal?.aborted) return Promise.resolve();
     const reqId = this.reqCounter; // ya fue incrementado antes
     return new Promise((resolve, reject) => {
-      let cleanup;
+      let unsubscribe = () => {}, settled = false, outcome;
+      const cleanup = () => {
+        unsubscribe();
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const finish = error => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error); else resolve(signal?.aborted ? undefined : outcome);
+      };
+      const onAbort = () => finish();
 
       const handler = (data) => {
-        if (data.reqId !== reqId) return;
+        if (settled || data.reqId !== reqId) return;
         if (signal?.aborted) {
-          cleanup();
-          resolve();
+          finish();
           return;
         }
         if (data.error) {
-          cleanup();
           let niceError = data.error;
           if (data.error.includes("401")) {
             niceError =
               "Error de Autenticación (401): Tu API Key parece ser inválida o ha expirado. Por favor, revísala en Configuración. Nota: Si usas DeepSeek, asegúrate de tener saldo en tu cuenta.";
           }
-          reject(new Error(niceError));
+          finish(new Error(niceError));
           return;
         }
+        if (data.nativeMessage) outcome = { message: data.nativeMessage, metadata: data.metadata };
         if (data.done) {
-          cleanup();
-          resolve();
+          finish();
           return;
         }
         if (data.token) onToken(data.token);
       };
 
-      cleanup = window.api.onAiToken(handler);
-      signal?.addEventListener("abort", () => {
-        cleanup();
-        resolve();
-      });
+      unsubscribe = window.api.onAiToken(handler);
+      signal?.addEventListener("abort", onAbort, { once: true });
 
       // Invocar el handler IPC (no await — los tokens llegan por evento)
-      if (provider === "deepseek") {
-        window.api.aiStreamDeepSeek(
-          messages,
-          this.activeModel,
-          this.deepseekApiKey,
-          reqId,
-        );
-      } else {
-        window.api.aiStreamGroq(
-          messages,
-          this.activeModel,
-          this.groqApiKey,
-          reqId,
-        );
-      }
+      const invoke = provider === "deepseek" ? window.api.aiStreamDeepSeek : window.api.aiStreamGroq;
+      Promise.resolve().then(() => !settled && invoke(messages, this.activeModel,
+        provider === "deepseek" ? this.deepseekApiKey : this.groqApiKey, reqId, AGENT_EXECUTION_TOOLS))
+        .catch(error => finish(error));
     });
   }
 
   stopGeneration() {
+    this._pendingSend = null;
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
     }
     this.isStreaming = false;
+    const message = this.messages.find(item => item.id === this._activeTurn?.userMessageId);
+    if (message && message.status === "running") message.status = "interrupted";
+    for (const draft of this.messages) {
+      if (draft.role === "assistant" && draft.status === "streaming") draft.status = "interrupted";
+    }
     this.updateUIState();
   }
 
@@ -1474,8 +1720,7 @@ HERRAMIENTAS DISPONIBLES
   // ==========================================================================
 
   parseToolCalls(text) {
-    // Ya NO eliminamos bloques de código, buscamos el JSON donde sea
-    const stripped = text; // Mantenemos el texto completo pero podemos limpiar ruidos si quisiéramos
+    const stripped = this.getToolCallSource(text);
     const calls = [];
     const seen = new Set();
     let i = 0;
@@ -1525,9 +1770,10 @@ HERRAMIENTAS DISPONIBLES
         try {
           const obj = JSON.parse(stripped.slice(i, j));
           const toolName = obj.tool || obj.action || obj.name;
-          if (toolName && typeof toolName === "string") {
-            const params = obj.params || obj.parameters || obj.arguments || {};
-            const key = `${toolName}:${params.path || params.source || params.directory || params.command || params.query || JSON.stringify(params).slice(0, 60)}`;
+          if (typeof toolName === "string" && AGENT_TOOLS.some(tool => tool.function.name === toolName)) {
+            const value = obj.params || obj.parameters || obj.arguments || {};
+            const params = typeof value === "string" ? JSON.parse(value) : value;
+            const key = JSON.stringify({ tool: toolName, params });
             if (!seen.has(key)) {
               seen.add(key);
               calls.push({ tool: toolName, params });
@@ -1542,7 +1788,38 @@ HERRAMIENTAS DISPONIBLES
     return calls;
   }
 
+  getToolCallSource(text) {
+    const lines = String(text || "").split("\n");
+    const mask = value => value.replace(/[^\r]/g, " ");
+    for (let i = 0; i < lines.length; i++) {
+      const opening = /^ {0,3}(`{3,}|~{3,})([^`~]*)$/.exec(lines[i]);
+      if (!opening) {
+        // Inline examples are data. Native calls are emitted on their own line.
+        if (!/^\s*\{/.test(lines[i])) lines[i] = lines[i].replace(/(`+)([^`]*?)\1/g, value => mask(value));
+        continue;
+      }
+      const start = i, marker = opening[1], language = opening[2].trim().toLowerCase();
+      const closing = new RegExp('^ {0,3}' + marker[0] + '{' + marker.length + ',}\\s*$');
+      for (i++; i < lines.length && !closing.test(lines[i]); i++) {}
+      let executable = /^(?:json|tool|tools|tool_call|tool_calls)$/.test(language);
+      if (!language && i < lines.length) {
+        try {
+          const value = JSON.parse(lines.slice(start + 1, i).join("\n"));
+          executable = Boolean(value && typeof value.tool === "string" && value.params);
+        } catch {}
+      }
+      lines[start] = mask(lines[start]);
+      if (i < lines.length) lines[i] = mask(lines[i]);
+      if (!executable) for (let j = start + 1; j < i; j++) lines[j] = mask(lines[j]);
+    }
+    return lines.join("\n");
+  }
+
   detectEarlyToolCalls(text, msgEl, signal) {
+    // Native Ollama exchanges must keep each call paired with its result. Wait
+    // for the validated final message instead of executing synthesized text.
+    if (["ollama", "deepseek", "groq"].includes(this.provider)) return;
+    if (signal && (signal.aborted || this.abortController?.signal !== signal)) return;
     const calls = this.parseToolCalls(text);
     if (!this.processedEarlyCalls) this.processedEarlyCalls = new Set();
     if (!this._earlyCallPromises) this._earlyCallPromises = new Map();
@@ -1550,19 +1827,14 @@ HERRAMIENTAS DISPONIBLES
     // Tools que necesitan confirmación del usuario NO se ejecutan durante
     // el streaming — se dejan para post-stream donde la UI está en reposo
     // y el usuario puede ver e interactuar con la tarjeta de confirmación.
-    const NEEDS_CONFIRM = new Set([
-      "delete_file",
-      "delete_directory",
-      "run_command",
-      "move_file",
-    ]);
+    const earlyReads = new Set(["read_file", "read_multiple_files", "list_files", "get_project_structure", "search_in_files", "get_open_file", "get_diagnostics"]);
 
     for (const tc of calls) {
-      if (NEEDS_CONFIRM.has(tc.tool)) continue; // dejar para post-stream
+      if (!earlyReads.has(tc.tool)) continue;
       const key = JSON.stringify(tc);
       if (!this.processedEarlyCalls.has(key)) {
         this.processedEarlyCalls.add(key);
-        const promise = this.runToolCall(tc, msgEl);
+        const promise = this.runToolCall(tc, msgEl, signal);
         this._earlyCallPromises.set(key, promise);
       }
     }
@@ -1578,7 +1850,8 @@ HERRAMIENTAS DISPONIBLES
       .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
       .replace(/<thought>[\s\S]*/i, "");
     // Cut at the first inline tool call
-    const jsonStart = noThoughts.search(/\n?\s*\{"tool"/);
+    const callSource = this.getToolCallSource(noThoughts);
+    const jsonStart = callSource.search(/\n?\s*\{"tool"/);
     // Also cut at the start of a ```json fenced block that's a tool call
     const fenceStart = noThoughts.search(/\n?\s*```(?:json)?\s*\n\s*\{/);
     const cutAt = Math.min(
@@ -1610,8 +1883,9 @@ HERRAMIENTAS DISPONIBLES
     // 2. Strip inline JSON tool calls {\"tool\":...}
     let result = "",
       i = 0;
+    const callSource = this.getToolCallSource(cleaned);
     while (i < cleaned.length) {
-      if (cleaned[i] !== "{") {
+      if (cleaned[i] !== "{" || callSource[i] !== "{") {
         result += cleaned[i++];
         continue;
       }
@@ -1676,308 +1950,258 @@ HERRAMIENTAS DISPONIBLES
   // ==========================================================================
 
   async runToolCallsInParallel(toolCalls, msgEl, signal) {
-    const readOnlyTools = new Set([
-      "read_file",
-      "read_multiple_files",
-      "list_files",
-      "get_project_structure",
-      "search_in_files",
-      "get_diagnostics",
-      "get_open_file",
-    ]);
-
-    // Tools que necesitan confirmación del usuario → siempre en serie
-    // (no se pueden mostrar dos tarjetas al mismo tiempo)
-    const confirmTools = new Set([
-      "delete_file",
-      "delete_directory",
-      "run_command",
-      "move_file",
-    ]);
-
-    const serial = []; // se ejecutan una por una en orden
-    const parallel = []; // se pueden lanzar todas a la vez
-
-    for (const tc of toolCalls) {
-      if (confirmTools.has(tc.tool)) serial.push(tc);
-      else parallel.push(tc);
-    }
-
-    // Lanzar las paralelas (lecturas + escrituras sin confirmación)
-    const parallelResults = parallel.map((tc) => {
-      if (signal?.aborted) return Promise.resolve();
-      if (!readOnlyTools.has(tc.tool) && tc.params?.path) {
-        const fp = this.resolvePath(tc.params.path);
-        const lock = this.fileLocks.get(fp) || Promise.resolve();
-        const next = lock.then(() => this.runToolCall(tc, msgEl));
-        this.fileLocks.set(fp, next);
-        return next;
+    const isCurrent = () => !signal || (!signal.aborted && this.abortController?.signal === signal);
+    const reads = new Set(["read_file", "read_multiple_files", "list_files", "get_project_structure", "search_in_files", "get_diagnostics", "get_open_file"]);
+    let pendingReads = [];
+    const flushReads = async () => {
+      await Promise.all(pendingReads);
+      pendingReads = [];
+    };
+    // Only adjacent independent reads overlap. Every mutation retains model
+    // order, so a read/edit/create sequence cannot race its own checkpoint.
+    for (const call of toolCalls) {
+      if (!isCurrent()) break;
+      if (reads.has(call.tool)) {
+        pendingReads.push(this.runToolCall(call, msgEl, signal));
+        continue;
       }
-      return this.runToolCall(tc, msgEl);
-    });
-
-    // Esperar las paralelas
-    await Promise.all(parallelResults);
-
-    // Ejecutar las que necesitan confirmación de una en una
-    for (const tc of serial) {
-      if (signal?.aborted) break;
-      await this.runToolCall(tc, msgEl);
+      await flushReads();
+      if (!isCurrent()) break;
+      const key = this.resolvePath(call.params?.path || call.params?.source || this.state.currentFolder || ".");
+      const prior = this.fileLocks?.get(key) || Promise.resolve();
+      await prior.catch(() => {});
+      if (!isCurrent()) break;
+      const next = this.runToolCall(call, msgEl, signal);
+      this.fileLocks?.set(key, next);
+      await next;
+      if (this.fileLocks?.get(key) === next) this.fileLocks.delete(key);
     }
+    await flushReads();
   }
 
-  resolvePath(p) {
-    if (!p) return p;
-    if (/^([a-zA-Z]:[/\\]|\/|\\\\)/.test(p)) return p;
+  resolvePath(value) {
+    if (typeof value !== "string" || !value.trim()) return value;
     const base = this.state.currentFolder;
-    if (!base) return p;
-    const sep = base.includes("\\") ? "\\" : "/";
-    return base.replace(/[/\\]+$/, "") + sep + p.replace(/^[/\\]+/, "");
+    let target = value.replace(/\\/g, "/");
+    if (!/^(?:[a-zA-Z]:|\/)/.test(target)) {
+      if (!base) throw new Error("Abre una carpeta de proyecto antes de usar archivos.");
+      target = base.replace(/\\/g, "/").replace(/\/+$/, "") + "/" + target;
+    }
+    const prefix = target.startsWith("//") ? "//" : target.startsWith("/") ? "/" : "";
+    const parts = [];
+    for (const part of target.slice(prefix.length).split("/")) {
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (parts.length && !/^[a-zA-Z]:$/.test(parts.at(-1))) parts.pop();
+        else throw new Error("La ruta sale de la carpeta del proyecto.");
+      } else parts.push(part);
+    }
+    const normalized = prefix + parts.join("/");
+    const resolved = base?.includes("\\") ? normalized.replace(/\//g, "\\") : normalized;
+    return this.getOpenTab(resolved)?.path || resolved;
   }
 
-  async runToolCall(tc, msgEl) {
-    const { tool, params } = tc;
+  sameFile(left, right) {
+    const normalize = value => String(value || "").replace(/\\/g, "/").replace(/\/+$/, "");
+    const a = normalize(left), b = normalize(right);
+    return /^(?:[a-z]:\/|\/\/)/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b;
+  }
 
-    // Confirmación in-chat (un solo punto — sin dobles)
-    const needsConfirm =
-      (tool === "delete_file" && this.confirmDelete) ||
-      (tool === "delete_directory" && this.confirmDelete) ||
-      this.shouldConfirmToolCall(tool, params);
+  getOpenTab(filePath) {
+    return this.state.getTab?.(filePath) || (this.state.openTabs || []).find(tab => this.sameFile(tab.path, filePath));
+  }
 
-    if (needsConfirm) {
-      const msg = this.buildToolConfirmationMessage(tool, params);
-      const ok = await this.requestConfirmation(tool, params, msg);
-      if (!ok) {
-        this.addToolStep(msgEl, "cancelled", tool, "Cancelado por el usuario");
-        this.pushInternalMessage(
-          `[Herramienta ${tool} cancelada por el usuario]`,
-        );
-        return false;
-      }
+  async runToolCall(call, msgEl, signal = this.abortController?.signal) {
+    this._inFlightTools ||= new Set();
+    const pending = this.executeTrackedTool(call, msgEl, signal);
+    this._inFlightTools.add(pending);
+    try { return await pending; }
+    finally { this._inFlightTools.delete(pending); }
+  }
+
+  mutationPaths(tool, params) {
+    if (tool === "write_memory") {
+      if (!/^[a-zA-Z0-9_.-]+$/.test(params.key || "")) throw new Error("La clave de memoria no es válida.");
+      return [{ path: this.resolvePath(".ide/context/" + params.key + ".txt"), type: "file" }];
     }
-
-    const stepEl = this.addToolStep(
-      msgEl,
-      "running",
-      tool,
-      this.describeAction(tool, params),
-    );
-
-    // ── Checkpoint: capturar estado ANTES de modificar ───────────────────────
-    const FILE_MUTATING_TOOLS = new Set([
-      "write_file",
-      "create_file",
-      "delete_file",
-      "apply_diff",
-      "search_replace",
-      "move_file",
-      "delete_directory",
-    ]);
-    if (FILE_MUTATING_TOOLS.has(tool)) {
-      const isDir = tool === "delete_directory";
-      const affectedPath = params.path || params.source || null;
-      const destPath = params.destination
-        ? this.resolvePath(params.destination)
-        : null;
-
-      if (affectedPath) {
-        const resolved = this.resolvePath(affectedPath);
-        if (isDir) checkpointManager.stageDirectory(resolved);
-        else checkpointManager.stageFile(resolved);
-        if (destPath) checkpointManager.stageFile(destPath);
-
-        if (!this._currentCheckpointId) {
-          const editorState = {
-            currentFile: this.state.currentFile,
-            openTabs: (this.state.openTabs || []).map((tab) => ({
-              path: tab.path,
-              content: tab.content,
-              saved: tab.saved,
-            })),
-          };
-          this._currentCheckpointId = await checkpointManager.createCheckpoint(
-            `Antes de: ${this.describeAction(tool, params)}`,
-            {
-              conversationId: this.activeConversation || "draft",
-              messageId: this._activeTurn?.userMessageId || null,
-              userText:
-                this._activeTurn?.userMessageEl?.querySelector(
-                  ".ai-msg-content",
-                )?.textContent || "",
-              editorState,
-            },
-          );
-
-          if (this._activeTurn && this._currentCheckpointId) {
-            this._activeTurn.checkpointId = this._currentCheckpointId;
-            const userMsg = this.messages.find(
-              (msg) => msg.id === this._activeTurn.userMessageId,
-            );
-            if (userMsg) {
-              userMsg.checkpointId = this._currentCheckpointId;
-              userMsg.hasFileChanges = true;
-            }
-            this.attachRollbackActionToUserMessage(
-              this._activeTurn.userMessageId,
-              this._currentCheckpointId,
-            );
-          }
-        } else {
-          await checkpointManager.addToCheckpoint(
-            this._currentCheckpointId,
-            resolved,
-            isDir ? "directory" : "file",
-          );
-          if (destPath) {
-            await checkpointManager.addToCheckpoint(
-              this._currentCheckpointId,
-              destPath,
-              "file",
-            );
-          }
-        }
-      }
-    }
-    // ────────────────────────────────────────────────────────────────────────
-
-    // ── Ejecución de comandos en la Terminal del IDE ──────────────────────────
     if (tool === "run_command") {
-      const cwd = params.cwd
-        ? this.resolvePath(params.cwd)
-        : this.state.currentFolder;
-      if (!cwd) {
-        this.addToolStep(msgEl, "error", tool, "No hay carpeta abierta.");
-        this.pushInternalMessage(
-          `[Error en "run_command"]: No hay carpeta abierta.`,
-        );
+      return [{ path: this.state.currentFolder, type: "directory", exclude: [".git", "node_modules", ".venv", "venv"] }];
+    }
+    if (["insert_at_cursor", "replace_selection"].includes(tool)) {
+      return [{ path: this.state.currentFile, type: "file" }];
+    }
+    if (!["write_file", "create_file", "append_to_file", "delete_file", "delete_directory", "create_directory", "move_file", "apply_diff", "search_replace"].includes(tool)) return [];
+    const paths = [{ path: this.resolvePath(params.path || params.source), type: ["delete_directory", "create_directory"].includes(tool) ? "directory" : "file" }];
+    if (params.destination) paths.push({ path: this.resolvePath(params.destination), type: "file" });
+    return paths;
+  }
+
+  captureEditorState() {
+    return {
+      currentFile: this.state.currentFile,
+      openTabs: (this.state.openTabs || []).map(tab => ({
+        path: tab.path,
+        content: this.getOpenTabContent(tab.path),
+        saved: tab.saved,
+      })),
+    };
+  }
+
+  async assertReadBeforeEdit(tool, params) {
+    if (!["write_file", "append_to_file", "apply_diff", "search_replace", "insert_at_cursor", "replace_selection"].includes(tool)) return;
+    const filePath = this.resolvePath(params.path || this.state.currentFile);
+    if (!filePath) throw new Error("No hay archivo que modificar.");
+    const result = await window.api.agentReadFile(filePath);
+    if (!result?.success) {
+      if (result?.code === "ENOENT" && tool === "write_file") return;
+      throw new Error(result?.error || "No se pudo leer el archivo existente. No se modificó.");
+    }
+    const read = this._readFiles?.get(filePath.replace(/\\/g, "/").toLowerCase());
+    if (!read || read.turn !== this._activeTurn?.userMessageId) {
+      throw new Error("Antes de modificar un archivo existente usa read_file en este turno: " + filePath + ". Conserva el contenido actual; no recrees el proyecto.");
+    }
+    if (tool === "write_file" && read.partial) throw new Error("Para reemplazar el archivo completo primero debes leerlo completo; para un cambio puntual usa search_replace o apply_diff.");
+    const tab = this.getOpenTab(filePath);
+    const current = tab?.saved === false
+      ? this.getOpenTabContent(filePath)
+      : result.content;
+    if (!read.partial && current !== read.content) {
+      throw new Error("El archivo cambió desde la lectura. Vuelve a usar read_file antes de editar: " + filePath);
+    }
+  }
+
+  async prepareCheckpoint(tool, params, paths) {
+    if (!paths.length) return null;
+    if (!this.state.currentFolder) throw new Error("Abre una carpeta de proyecto antes de modificar archivos.");
+    if (paths.some(item => !item.path)) throw new Error("La herramienta necesita una ruta de archivo o carpeta válida.");
+    const meta = {
+      conversationId: this.activeConversation, messageId: this._activeTurn?.userMessageId || null,
+      userText: this.messages.find(item => item.id === this._activeTurn?.userMessageId)?.displayContent || "",
+      editorState: this.captureEditorState(),
+      commandExclusions: tool === "run_command" ? paths[0].exclude : undefined,
+    };
+    if (!this._currentCheckpointId) {
+      for (const item of paths) {
+        if (item.type === "directory") checkpointManager.stageDirectory(item.path, { exclude: item.exclude });
+        else checkpointManager.stageFile(item.path);
+      }
+      this._currentCheckpointId = await checkpointManager.createCheckpoint("Antes de: " + this.describeAction(tool, params), meta);
+      if (!this._currentCheckpointId) throw new Error("No se pudo guardar una versión anterior. La modificación fue cancelada.");
+    } else {
+      for (const item of paths) await checkpointManager.addToCheckpoint(this._currentCheckpointId, item.path, item.type, { exclude: item.exclude });
+    }
+    if (this._activeTurn) {
+      this._activeTurn.checkpointId = this._currentCheckpointId;
+      const user = this.messages.find(item => item.id === this._activeTurn.userMessageId);
+      if (user) { user.checkpointId = this._currentCheckpointId; user.hasFileChanges = true; }
+      this.attachRollbackActionToUserMessage(this._activeTurn.userMessageId, this._currentCheckpointId);
+    }
+    // The chat-to-checkpoint link is durable before the first byte is changed.
+    await this.saveConversation();
+    return this._currentCheckpointId;
+  }
+
+  async executeTrackedTool(call, msgEl, signal) {
+    const isCurrent = () => !signal || (!signal.aborted && this.abortController?.signal === signal);
+    if (!isCurrent()) return false;
+    const tool = call.tool;
+    const params = call.params && typeof call.params === "object" ? call.params : {};
+    const native = call.nativeParentId ? { nativeParentId: call.nativeParentId, nativeToolIndex: call.nativeToolIndex, nativeToolName: call.nativeToolName || tool, nativeToolCallId: call.nativeToolCallId } : {};
+    const report = content => this.pushInternalMessage(content, "tool", native);
+    const needsConfirm = ((tool === "delete_file" || tool === "delete_directory") && this.confirmDelete) || this.shouldConfirmToolCall(tool, params);
+    if (needsConfirm) {
+      const accepted = await this.requestConfirmation(tool, params, this.buildToolConfirmationMessage(tool, params));
+      if (!isCurrent()) return false;
+      if (!accepted) {
+        this.addToolStep(msgEl, "cancelled", tool, "Cancelado por el usuario");
+        report('[Herramienta ' + tool + ' cancelada por el usuario]');
         return false;
       }
-
-      // Notificar a la UI
-      this.updateToolStep(stepEl, "done", tool, params);
-
-      // Enviar el comando a la terminal real del IDE
-      this.state.emit("terminal:run", { command: params.command, cwd });
-
-      const isServer =
-        /^(npm(\s+run)?\s+(dev|start|serve|preview)|yarn\s+(dev|start|serve|preview)|pnpm(\s+run)?\s+(dev|start|serve|preview)|npx\s+(vite|serve|http-server|live-server)|vite(\s|$)|python3?\s+-m\s+http\.server|node\s+.*(server|app)\.(js|ts|mjs)|deno\s+run)/i.test(
-          params.command.trim(),
-        );
-
-      if (isServer) {
-        this.pushInternalMessage(
-          `[Resultado de "run_command"]\nComando de servidor enviado a la Terminal del IDE. El usuario podrá ver los logs y errores allí.`,
-        );
-      } else {
-        // Pausa breve para dar sensación de que espera, aunque se ejecute asíncrono en pty
-        await new Promise((r) => setTimeout(r, 2000));
-        this.pushInternalMessage(
-          `[Resultado de "run_command"]\nComando ejecutado en la Terminal del IDE. (Nota: Logs y errores visibles en la pestaña Terminal, no aquí).`,
-        );
-      }
-      return true;
     }
-    // ─────────────────────────────────────────────────────────────────────────
-
-    // ── Capturar contenido previo para diff (write/create/apply_diff) ────────
-    const DIFF_TOOLS = new Set([
-      "write_file",
-      "create_file",
-      "apply_diff",
-      "search_replace",
-      "append_to_file",
-    ]);
-    let oldContent = null;
-    if (DIFF_TOOLS.has(tool) && params.path) {
-      try {
-        const r = await window.api.agentReadFile(this.resolvePath(params.path));
-        oldContent = r?.success ? (r.content ?? "") : null;
-      } catch {}
-    }
-    // ─────────────────────────────────────────────────────────────────────────
-
+    const step = this.addToolStep(msgEl, "running", tool, this.describeAction(tool, params));
+    let checkpointId = null, paths = [], result, failure = null, mutationStarted = false, oldContent = null;
     try {
-      const result = await this.executeTool(tool, params);
-      // Update the running step in place → no second row added
-      this.updateToolStep(stepEl, "done", tool, params);
-      this.pushInternalMessage(
-        `[Resultado de "${tool}"]\n${typeof result === "string" ? result : JSON.stringify(result, null, 2)}`,
-      );
-
-      // ── Diff en chat (verde/rojo) + diff en editor (Monaco) ─────────────
-      if (DIFF_TOOLS.has(tool) && params.path) {
-        const fp = this.resolvePath(params.path);
-        let newContent;
-        if (tool === "apply_diff" || tool === "search_replace") {
-          if (tool === "apply_diff" && stepEl)
-            this.renderParsedDiff(stepEl, params.diff || "", params.path);
-          try {
-            const r = await window.api.agentReadFile(fp);
-            newContent = r?.success ? (r.content ?? "") : "";
-          } catch {
-            newContent = "";
-          }
-          if (tool === "search_replace" && stepEl)
-            this.renderFileDiff(
-              stepEl,
-              oldContent ?? "",
-              newContent,
-              params.path,
-            );
-        } else {
-          newContent =
-            tool === "append_to_file"
-              ? (oldContent ?? "") + "\n" + (params.content ?? "")
-              : (params.content ?? "");
-          if (stepEl)
-            this.renderFileDiff(
-              stepEl,
-              oldContent ?? "",
-              newContent,
-              params.path,
-            );
-        }
-        this.showEditorDiff(fp, oldContent ?? "", newContent);
-        // Guardar estadísticas en checkpoint
-        if (this._currentCheckpointId) {
-          const stats = this._computeChangeStats(
-            oldContent ?? "",
-            newContent ?? "",
-          );
-          checkpointManager.setEntryStats(
-            this._currentCheckpointId,
-            fp,
-            stats.added,
-            stats.removed,
-          );
-        }
-
-        if (this.isCodeLikeFile(fp)) {
-          const diagnosticsSummary = this.collectEditorDiagnosticsSummary(fp);
-          if (diagnosticsSummary) {
-            this.pushInternalMessage(
-              `[Verificaci�n autom�tica de "${params.path}"]` +
-                "`n" +
-                diagnosticsSummary,
-            );
-            if (diagnosticsSummary.includes("[ERROR]")) {
-              this.appendSystemNote(
-                `Se detectaron errores en ${params.path}. El agente intentará corregirlos.`,
-              );
-            }
+      validateToolArguments(tool, params);
+      paths = this.mutationPaths(tool, params);
+      if (tool === "move_file" && window.api.agentPreflightMove) {
+        const ready = await window.api.agentPreflightMove(this.resolvePath(params.source), this.resolvePath(params.destination));
+        if (!ready?.success) throw new Error(ready?.error || "No se puede mover a ese destino.");
+        if (!isCurrent()) return false;
+      }
+      if (paths.length) {
+        await this.assertReadBeforeEdit(tool, params);
+        if (!isCurrent()) return false;
+        checkpointId = await this.prepareCheckpoint(tool, params, paths);
+        mutationStarted = true;
+        if (!isCurrent()) return false;
+        if (paths[0].type === "file") {
+          const before = await window.api.agentReadFile(paths[0].path);
+          oldContent = before?.success ? before.content : null;
+          const tab = this.getOpenTab(paths[0].path);
+          if (tab?.saved === false && before?.success && tool !== "create_file") {
+            const current = this.getOpenTabContent(tab.path);
+            const saved = await window.api.agentWriteFile(tab.path, current ?? tab.content);
+            if (!saved?.success) throw new Error(saved?.error || "No se pudo preservar el contenido abierto.");
           }
         }
       }
-      // ─────────────────────────────────────────────────────────────────────
-
-      return true;
-    } catch (err) {
-      this.updateToolStep(stepEl, "error", tool, params);
-      this.pushInternalMessage(
-        this.buildToolFailureFeedback(tool, params, err),
-      );
+      if (!isCurrent()) return false;
+      mutationStarted = paths.length > 0;
+      result = await this.executeTool(tool, params);
+      if (result?.success === false || (typeof result === "string" && /^ERROR:/.test(result))) throw new Error(result?.error || result);
+    } catch (error) { failure = error; }
+    finally {
+      if (checkpointId && mutationStarted) {
+        try { await checkpointManager.captureAfter(checkpointId, paths); }
+        catch (error) {
+          failure = new Error("Se modificó el proyecto, pero falló el registro del resultado. Detén los cambios y conserva el historial: " + error.message);
+          if (signal && !signal.aborted) this.stopGeneration();
+        }
+      }
+    }
+    if (failure && !isCurrent()) {
+      console.error("[Nova AI] No se pudo completar el registro de cambios:", failure);
+      this.showStatus?.(failure.message, "error");
+    }
+    if (!isCurrent()) return false;
+    if (failure) {
+      this.updateToolStep(step, "error", tool, params);
+      report(this.buildToolFailureFeedback(tool, params, failure));
       return false;
     }
+    let observed = "";
+    if (checkpointId && paths[0]?.type === "file" && ["write_file", "create_file", "append_to_file", "apply_diff", "search_replace"].includes(tool)) {
+      const after = await window.api.agentReadFile(paths[0].path);
+      if (!isCurrent()) return false;
+      if (after?.success) {
+        if (oldContent !== null && after.content === oldContent) {
+          this.updateToolStep(step, "error", tool, params);
+          report('[Error en "' + tool + '"] El contenido del archivo no cambió. No afirmes que se aplicó una modificación. No repitas la misma escritura completa. Usa search_replace para modificar un bloque exacto.\nPetición original que debes completar: ' + (this._activeTurn?.userRequest || "Revisa la petición del usuario."));
+          return false;
+        }
+        if (this._activeTurn) {
+          this._activeTurn.observedEdits ||= new Map();
+          const prior = this._activeTurn.observedEdits.get(paths[0].path);
+          this._activeTurn.observedEdits.set(paths[0].path, { path: paths[0].path, before: prior?.before ?? oldContent ?? "", after: after.content });
+          const assessment = assessRequestedEdits(this._activeTurn.userRequest, [...this._activeTurn.observedEdits.values()]);
+          observed = "\nCambios observados en disco: " + describeEditEvidence(paths[0].path, oldContent ?? "", after.content);
+          if (assessment.missing.length) observed += "\nLa petición todavía requiere: " + assessment.missing.join(" ") + " Continúa editando con herramientas antes de finalizar; no afirmes haber cambiado estos elementos.";
+        }
+        this.rememberRead(paths[0].path, after.content);
+        if (step) this.renderFileDiff(step, oldContent ?? "", after.content, params.path);
+        this.showEditorDiff(paths[0].path, oldContent ?? "", after.content);
+        const stats = this._computeChangeStats(oldContent ?? "", after.content);
+        await checkpointManager.setEntryStats(checkpointId, paths[0].path, stats.added, stats.removed);
+      }
+    }
+    this.updateToolStep(step, "done", tool, params);
+    if (paths.length && tool !== "run_command" && this._activeTurn) {
+      this._activeTurn.appliedPaths ||= new Set();
+      for (const item of paths) this._activeTurn.appliedPaths.add(item.path);
+    }
+    report('[Resultado de "' + tool + '"]\n' + (typeof result === "string" ? result : JSON.stringify(result, null, 2)) + observed);
+    if (isCurrent()) await this.saveConversation();
+    return true;
   }
 
   /** Cuenta líneas añadidas/eliminadas entre dos versiones de contenido */
@@ -2048,7 +2272,7 @@ HERRAMIENTAS DISPONIBLES
     const target = path ? `\nArchivo objetivo: ${path}` : "";
 
     if (tool === "apply_diff") {
-      return `[Error en "${tool}"]${target}\n${message}\n\nSiguiente acción recomendada: usa write_file con el contenido completo corregido. No repitas apply_diff con el mismo diff.`;
+      return `[Error en "${tool}"]${target}\n${message}\n\nVuelve a leer el archivo y corrige el contexto del parche o usa search_replace con texto exacto. Conserva las funciones existentes; no reconstruyas el archivo por un error de parche.`;
     }
 
     if (tool === "search_replace") {
@@ -2221,7 +2445,10 @@ HERRAMIENTAS DISPONIBLES
    * para garantizar visibilidad independientemente del scroll.
    */
   requestConfirmation(tool, params, message) {
+    const signal = this.abortController?.signal;
+    if (signal?.aborted) return Promise.resolve(false);
     return new Promise((resolve) => {
+      let settled = false, ghost;
       const icons = {
         delete_file: icon("trash"),
         delete_directory: icon("trash"),
@@ -2238,7 +2465,7 @@ HERRAMIENTAS DISPONIBLES
       // 1) Tarjeta dentro del chat (para el historial visual)
       const messagesEl = this.container.querySelector("#ai-messages");
       if (messagesEl) {
-        const ghost = document.createElement("div");
+        ghost = document.createElement("div");
         ghost.className = "ai-confirm-card";
         ghost.innerHTML = `
           <div class="ai-confirm-header">
@@ -2273,10 +2500,12 @@ HERRAMIENTAS DISPONIBLES
       host.appendChild(el);
 
       const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
         // Eliminar overlay
         el.remove();
         // Marcar ghost como resuelto (si existe)
-        const ghost = messagesEl?.lastElementChild;
         if (ghost?.classList.contains("ai-confirm-card")) {
           ghost.classList.add("ai-confirm-resolved");
           ghost
@@ -2289,9 +2518,10 @@ HERRAMIENTAS DISPONIBLES
             );
         }
         if (statusEl)
-          statusEl.innerHTML = `<span class="ai-status-dot"></span>Agente trabajando…`;
+          statusEl.innerHTML = signal?.aborted ? "" : `<span class="ai-status-dot"></span>Agente trabajando…`;
         resolve(ok);
       };
+      const onAbort = () => done(false);
 
       el.querySelector(".ai-confirm-allow").addEventListener(
         "click",
@@ -2303,6 +2533,8 @@ HERRAMIENTAS DISPONIBLES
         () => done(false),
         { once: true },
       );
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) onAbort();
     });
   }
 
@@ -2347,15 +2579,7 @@ HERRAMIENTAS DISPONIBLES
 
   async executeTool(tool, params) {
     // Resolver rutas relativas a absolutas (sincróno, sin IPC)
-    const resolve = (p) => {
-      if (!p) return p;
-      if (/^([a-zA-Z]:[/\\]|\/|\\\\)/.test(p)) return p; // ya absoluta
-      const base = this.state.currentFolder;
-      if (!base)
-        throw new Error("No hay carpeta abierta. Abre una carpeta primero.");
-      const sep = base.includes("\\") ? "\\" : "/";
-      return base.replace(/[/\\]+$/, "") + sep + p.replace(/^[/\\]+/, "");
-    };
+    const resolve = (p) => this.resolvePath(p);
 
     const allowedTools = [
       "read_file",
@@ -2382,7 +2606,7 @@ HERRAMIENTAS DISPONIBLES
       "search_replace",
     ];
     if (!allowedTools.includes(tool)) {
-      return `ERROR: La herramienta "${tool}" no existe. Por favor, usa SOLO una de las herramientas permitidas: ${allowedTools.join(", ")}.`;
+      throw new Error(`La herramienta "${tool}" no existe. Usa una herramienta disponible: ${allowedTools.join(", ")}.`);
     }
 
     switch (tool) {
@@ -2399,6 +2623,18 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentReadFile(fp, opts);
         if (!r.success) throw new Error(r.error);
+        const tab = this.getOpenTab(fp);
+        if (tab?.saved === false) {
+          const content = this.getOpenTabContent(fp);
+          const full = content ?? tab.content ?? r.content;
+          if (opts.startLine || opts.endLine) {
+            const lines = full.split("\n");
+            r.content = lines.slice((opts.startLine || 1) - 1, opts.endLine || lines.length).join("\n");
+            r.totalLines = lines.length;
+            r.range = { startLine: opts.startLine || 1, endLine: Math.min(opts.endLine || lines.length, lines.length) };
+          } else r.content = full;
+        }
+        this.rememberRead(fp, r.content, Boolean(opts.startLine || opts.endLine));
 
         if (opts.startLine || opts.endLine) {
           return `[Archivo: ${params.path}, Líneas ${r.range.startLine}-${r.range.endLine} de ${r.totalLines}]\n\n${r.content}`;
@@ -2416,6 +2652,11 @@ HERRAMIENTAS DISPONIBLES
             this.ensureWorkspacePath(fp, "");
             const r = await window.api.agentReadFile(fp);
             if (r.success) {
+              const tab = this.getOpenTab(fp);
+              if (tab?.saved === false) {
+                r.content = this.getOpenTabContent(tab.path) ?? r.content;
+              }
+              this.rememberRead(fp, r.content, r.content.length > 8000);
               const lines = r.content.split("\n").length;
               results.push(
                 `\n📄 **${p}** (${lines} líneas):\n\`\`\`\n${r.content.slice(0, 8000)}\n\`\`\``,
@@ -2438,15 +2679,16 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentWriteFile(fp, params.content ?? "");
         if (!r.success) throw new Error(r.error);
-        this.syncEditorIfOpen(fp, params.content ?? "");
-        if (!this.state.getTab(fp)) {
-          this.state.openFile(fp, params.content ?? "");
+        const actualPath = this.getOpenTab(r.path || fp)?.path || r.path || fp;
+        this.syncEditorIfOpen(actualPath, params.content ?? "");
+        if (!this.getOpenTab(actualPath)) {
+          this.state.openFile(actualPath, params.content ?? "");
         }
         this.state.emit("refreshTree");
         return `Archivo guardado: ${fp}`;
       }
 
-      // Alias — create_file es igual que write_file
+      // Creating is exclusive: an existing file must be read and edited.
       case "create_file": {
         const fp = resolve(params.path);
         this.ensureWorkspacePath(
@@ -2455,10 +2697,11 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentCreateFile(fp, params.content ?? "");
         if (!r.success) throw new Error(r.error);
-        this.syncEditorIfOpen(fp, params.content ?? "");
-        this.state.openFile(fp, params.content ?? "");
+        const actualPath = this.getOpenTab(r.path || fp)?.path || r.path || fp;
+        this.syncEditorIfOpen(actualPath, params.content ?? "");
+        this.state.openFile(actualPath, params.content ?? "");
         this.state.emit("refreshTree");
-        return `Archivo creado: ${fp}`;
+        return `Archivo creado: ${actualPath}`;
       }
 
       case "delete_file": {
@@ -2469,7 +2712,7 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentDeleteFile(fp);
         if (!r.success) throw new Error(r.error);
-        this.closeTabIfOpen(fp);
+        this.closeTabIfOpen(r.path || fp, { recursive: true });
         this.state.emit("refreshTree");
         return `Eliminado: ${params.path}`;
       }
@@ -2482,6 +2725,7 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentDeleteDirectory(fp);
         if (!r.success) throw new Error(r.error);
+        this.closeTabIfOpen(r.path || fp, { recursive: true });
         this.state.emit("refreshTree");
         return `Carpeta eliminada: ${fp}`;
       }
@@ -2509,9 +2753,20 @@ HERRAMIENTAS DISPONIBLES
           destination,
           "No se puede mover archivos fuera de la carpeta abierta.",
         );
+        // The tracked executor has already captured disk and dirty editor
+        // contents. Carry unsaved buffers into the moved files after that
+        // checkpoint, so both disk and editor can be restored consistently.
+        for (const tab of this.tabsInPath(source)) {
+          if (tab.saved !== false) continue;
+          const content = this.getOpenTabContent(tab.path);
+          if (typeof content !== "string") throw new Error("No se pudo conservar el contenido abierto antes de mover: " + tab.path);
+          const saved = await window.api.agentWriteFile(tab.path, content);
+          if (!saved?.success) throw new Error(saved?.error || "No se pudo conservar el contenido abierto antes de mover el archivo.");
+          this.syncEditorIfOpen(tab.path, content);
+        }
         const r = await window.api.agentMoveFile(source, destination);
         if (!r.success) throw new Error(r.error);
-        this.renameTabIfOpen(source, destination);
+        this.renameTabIfOpen(r.source || source, r.path || destination);
         this.state.emit("refreshTree");
         return `Movido: ${params.source} → ${params.destination}`;
       }
@@ -2530,7 +2785,7 @@ HERRAMIENTAS DISPONIBLES
       }
 
       case "get_project_structure": {
-        const folder = this.state.currentFolder;
+        const folder = params.directory || params.path ? resolve(params.directory || params.path) : this.state.currentFolder;
         if (!folder) throw new Error("No hay carpeta de proyecto abierta.");
         const r = await window.api.agentGetProjectStructure(folder, 4);
         if (!r.success) throw new Error(r.error);
@@ -2564,7 +2819,10 @@ HERRAMIENTAS DISPONIBLES
           cwd,
           "No se pueden ejecutar comandos fuera de la carpeta abierta.",
         );
-        const r = await window.api.agentRunCommand(params.command, cwd);
+        const isServer = /^(?:npm(?:\s+run)?\s+(?:dev|start|serve|preview)|yarn\s+(?:dev|start|serve|preview)|pnpm(?:\s+run)?\s+(?:dev|start|serve|preview)|npx\s+(?:vite|serve|http-server|live-server)|vite(?:\s|$)|python3?\s+-m\s+http\.server)\b/i.test(params.command || "");
+        const r = isServer && window.api.agentRunCommandLive
+          ? await window.api.agentRunCommandLive(params.command, cwd, "agent-" + generateId())
+          : await window.api.agentRunCommand(params.command, cwd);
         const out = [
           r.stdout && `stdout:\n${r.stdout}`,
           r.stderr && `stderr:\n${r.stderr}`,
@@ -2572,10 +2830,12 @@ HERRAMIENTAS DISPONIBLES
         ]
           .filter(Boolean)
           .join("\n");
-        return out || "(sin salida)";
+        if (!r.success) throw new Error((r.error ? r.error + "\n" : "") + (out || "El comando falló sin salida."));
+        return (r.isServer ? "Servidor iniciado" + (r.port ? " en el puerto " + r.port : "") + ".\n" : "") + (out || "El comando terminó correctamente sin salida.");
       }
 
       case "get_open_file":
+        if (this.state.currentFile) this.rememberRead(this.state.currentFile, this.state.editorInstance?.getValue() || "");
         return {
           path: this.state.currentFile || null,
           content: this.state.editorInstance?.getValue() || "",
@@ -2589,6 +2849,7 @@ HERRAMIENTAS DISPONIBLES
         );
         const r = await window.api.agentReadFile(fp);
         if (!r.success) throw new Error(r.error);
+        this.rememberRead(fp, r.content);
         this.state.openFile(fp, r.content);
         return `Abriendo: ${fp}`;
       }
@@ -2609,6 +2870,9 @@ HERRAMIENTAS DISPONIBLES
           },
         ]);
         ed.focus();
+        const result = await window.api.agentWriteFile(this.state.currentFile, ed.getValue());
+        if (!result?.success) throw new Error(result?.error || "No se pudo guardar el cambio del editor.");
+        this.syncEditorIfOpen(this.state.currentFile, ed.getValue());
         return "Texto insertado en cursor.";
       }
 
@@ -2619,6 +2883,9 @@ HERRAMIENTAS DISPONIBLES
           { range: ed.getSelection(), text: params.newText },
         ]);
         ed.focus();
+        const result = await window.api.agentWriteFile(this.state.currentFile, ed.getValue());
+        if (!result?.success) throw new Error(result?.error || "No se pudo guardar el cambio del editor.");
+        this.syncEditorIfOpen(this.state.currentFile, ed.getValue());
         return "Selección reemplazada.";
       }
 
@@ -2666,7 +2933,8 @@ HERRAMIENTAS DISPONIBLES
         );
         // Read existing content first
         const existing = await window.api.agentReadFile(fp);
-        const current = existing.success ? existing.content || "" : "";
+        if (!existing.success) throw new Error(existing.error || "No se pudo leer el archivo. No se creó otro archivo en su lugar.");
+        const current = existing.content || "";
         const newContent =
           current +
           (current && !current.endsWith("\n") ? "\n" : "") +
@@ -2693,7 +2961,7 @@ HERRAMIENTAS DISPONIBLES
         );
         if (!r.success)
           throw new Error(
-            `❌ search_replace FALLÓ — el archivo NO fue modificado.\n${r.error}\n\nUSA el texto exacto que aparece en el archivo, o usa write_file con el archivo completo.`,
+            `search_replace falló; el archivo no fue modificado.\n${r.error}\nVuelve a leer el contexto exacto y corrige la edición.`,
           );
         this.syncEditorIfOpen(fp, r.content);
         return `✅ Reemplazo aplicado correctamente en: ${fp}`;
@@ -2712,7 +2980,7 @@ HERRAMIENTAS DISPONIBLES
             ? `\n\nContenido actual (${current.content.split("\n").length} líneas) — usa este contenido para write_file:\n\`\`\`\n${current.content.slice(0, 6000)}\n\`\`\``
             : "";
           throw new Error(
-            `apply_diff falló: ${r.error}${fileInfo}\n\n⛔ STOP — NO leas el archivo otra vez. El contenido está arriba. USA write_file AHORA con el texto correcto.`,
+            `apply_diff falló: ${r.error}${fileInfo}\nCorrige el parche usando el contenido actual; conserva el resto del archivo.`,
           );
         }
         this.syncEditorIfOpen(fp, r.content);
@@ -2727,33 +2995,105 @@ HERRAMIENTAS DISPONIBLES
     }
   }
 
-  syncEditorIfOpen(filePath, content) {
-    const tab = this.state.getTab(filePath);
-    if (tab) {
-      tab.content = content;
-      tab.saved = true;
-      this.state.emit("tabsChanged", this.state.openTabs);
+  getOpenTabModel(filePath) {
+    const tab = this.getOpenTab(filePath);
+    if (this.sameFile(this.state.currentFile, filePath)) {
+      const model = this.state.editorInstance?.getModel?.();
+      if (model && !model.isDisposed?.()) return model;
     }
-    if (this.state.currentFile === filePath && this.state.editorInstance) {
-      const model = this.state.editorInstance.getModel();
-      if (model) model.setValue(content);
+    if (tab?.model && !tab.model.isDisposed?.()) return tab.model;
+    const monaco = this.state.monacoRef;
+    if (!monaco?.editor?.getModel || !monaco?.Uri?.parse) return null;
+    const model = monaco.editor.getModel(monaco.Uri.parse("inmemory:///" + (tab?.path || filePath).replace(/\\/g, "/")));
+    return model && !model.isDisposed?.() ? model : null;
+  }
+
+  getOpenTabContent(filePath) {
+    const model = this.getOpenTabModel(filePath);
+    if (model?.getValue) return model.getValue();
+    if (this.sameFile(this.state.currentFile, filePath) && this.state.editorInstance?.getValue) return this.state.editorInstance.getValue();
+    return this.getOpenTab(filePath)?.content;
+  }
+
+  tabsInPath(filePath, recursive = true) {
+    const normalize = value => String(value || "").replace(/\\/g, "/").replace(/\/+$/, "");
+    const root = normalize(filePath);
+    const windows = /^(?:[a-z]:\/|\/\/)/i.test(root);
+    const compare = value => windows ? value.toLowerCase() : value;
+    return (this.state.openTabs || []).filter(tab => {
+      const candidate = normalize(tab.path);
+      return this.sameFile(candidate, root) || (recursive && compare(candidate).startsWith(compare(root + "/")));
+    });
+  }
+
+  invalidateFileReads(filePath) {
+    const root = String(filePath || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    for (const key of this._readFiles?.keys?.() || []) {
+      if (key === root || key.startsWith(root + "/")) this._readFiles.delete(key);
     }
   }
 
-  closeTabIfOpen(filePath) {
-    const tab = this.state.getTab(filePath);
+  syncEditorIfOpen(filePath, content) {
+    const tab = this.getOpenTab(filePath);
+    filePath = tab?.path || filePath;
+    const model = this.getOpenTabModel(filePath);
+    if (model && !model.isDisposed?.() && model.getValue?.() !== content) model.setValue(content);
     if (tab) {
-      this.state.closeTab(filePath);
+      tab.content = content;
+      // Monaco's content event runs synchronously and may mark the tab dirty.
+      // Commit the saved state after applying the actual persisted contents.
+      tab.saved = true;
+      this.state.markSaved?.(filePath, content);
+      this.state.emit("tabsChanged", this.state.openTabs);
     }
+  }
+
+  closeTabIfOpen(filePath, { recursive = false } = {}) {
+    const tabs = this.tabsInPath(filePath, recursive);
+    // closeTab may activate a neighbour. Cache every live buffer first so
+    // that activating an unrelated dirty tab never replaces it with old text.
+    for (const tab of this.state.openTabs || []) {
+      const content = this.getOpenTabContent(tab.path);
+      if (typeof content === "string") tab.content = content;
+    }
+    const models = tabs.map(tab => this.getOpenTabModel(tab.path));
+    for (const tab of tabs) this.state.closeTab(tab.path);
+    for (const model of new Set(models.filter(Boolean))) {
+      if (!(this.state.openTabs || []).some(tab => this.getOpenTabModel(tab.path) === model)) model.dispose?.();
+    }
+    this.invalidateFileReads(filePath);
   }
 
   renameTabIfOpen(oldPath, newPath) {
-    const tab = this.state.getTab(oldPath);
-    if (!tab) return;
-    tab.path = newPath;
-    if (this.state.currentFile === oldPath) {
-      this.state.currentFile = newPath;
+    const tabs = this.tabsInPath(oldPath);
+    const slash = value => value.replace(/\\/g, "/").replace(/\/+$/, "");
+    const oldRoot = slash(oldPath), newRoot = slash(newPath);
+    const current = this.state.currentFile;
+    const monaco = this.state.monacoRef;
+    const moved = tabs.map(tab => ({ tab, oldPath: tab.path, oldModel: this.getOpenTabModel(tab.path),
+      content: this.getOpenTabContent(tab.path) ?? tab.content ?? "", saved: tab.saved,
+      path: newRoot + slash(tab.path).slice(oldRoot.length) }));
+    for (const entry of moved) {
+      const { tab, content, oldModel } = entry;
+      tab.path = newPath.includes("\\") ? entry.path.replace(/\//g, "\\") : entry.path;
+      tab.content = content;
+      if (monaco?.editor?.getModel && monaco?.Uri?.parse) {
+        const uri = monaco.Uri.parse("inmemory:///" + tab.path.replace(/\\/g, "/"));
+        let model = monaco.editor.getModel(uri);
+        if (!model && monaco.editor.createModel) model = monaco.editor.createModel(content, oldModel?.getLanguageId?.() || "plaintext", uri);
+        if (model && model.getValue?.() !== content) model.setValue(content);
+        tab.model = model || null;
+      } else tab.model = null; // A Monaco model's URI is immutable.
+      if (this.sameFile(current, entry.oldPath)) this.state.currentFile = tab.path;
     }
+    const active = moved.find(entry => this.sameFile(current, entry.oldPath));
+    if (active) this.state.emit("fileOpened", { filePath: active.tab.path, content: active.content });
+    for (const entry of moved) entry.tab.saved = entry.saved;
+    for (const model of new Set(moved.map(entry => entry.oldModel).filter(Boolean))) {
+      if (!(this.state.openTabs || []).some(tab => this.getOpenTabModel(tab.path) === model)) model.dispose?.();
+    }
+    this.invalidateFileReads(oldPath);
+    this.invalidateFileReads(newPath);
     this.state.emit("tabsChanged", this.state.openTabs);
   }
 
@@ -2772,7 +3112,7 @@ HERRAMIENTAS DISPONIBLES
 
   appendMessage(messageOrRole, text, streaming = false) {
     const welcome = this.container.querySelector(".ai-welcome");
-    if (welcome) welcome.remove();
+    if (welcome) removeSurface(welcome);
 
     const messages = this.container.querySelector("#ai-messages");
     const el = document.createElement("div");
@@ -2835,23 +3175,45 @@ HERRAMIENTAS DISPONIBLES
       btn = document.createElement("button");
       btn.className = "ai-user-revert-btn";
       btn.type = "button";
-      btn.textContent = "↩ Revertir";
       actions.appendChild(btn);
+    }
+    const message = this.messages.find(item => item.id === messageId);
+    const checkpoint = checkpointManager.getById(checkpointId);
+    const restored = message?.rollbackStatus === "restored" || checkpoint?.status === "restored";
+    btn.textContent = "Restaurar código";
+    btn.disabled = Boolean(this._restoring || restored || !checkpoint);
+    btn.title = restored
+      ? "El código de este turno ya fue restaurado. El chat se conserva."
+      : checkpoint
+        ? "Restaurar el código anterior a este turno y sus cambios posteriores; conservar el chat."
+        : "El checkpoint de este turno no está disponible; no se modificará ningún archivo.";
+    if (message?.rollbackNote && !el.querySelector(".ai-rollback-note")) {
+      const note = document.createElement("div");
+      note.className = "ai-system-note ai-rollback-note";
+      note.textContent = message.rollbackNote;
+      el.appendChild(note);
     }
     btn.dataset.checkpointId = checkpointId;
     btn.onclick = async () => {
       if (btn.disabled) return;
-      await this.rollbackToUserMessage(messageId);
+      btn.disabled = true;
+      try { await this.rollbackToUserMessage(messageId); }
+      finally {
+        const current = checkpointManager.getById(checkpointId);
+        btn.disabled = Boolean(this._restoring || !current || current.status === "restored" || message?.rollbackStatus === "restored");
+      }
     };
   }
 
   updateStreamingMessage(el, text) {
     const c = el.querySelector(".ai-msg-content");
     if (!c) return;
+    const messages = this.container.querySelector('#ai-messages');
+    const stickToBottom = messages && messages.scrollHeight - messages.scrollTop - messages.clientHeight < 140;
     c.innerHTML =
       (text ? renderMarkdown(text, true) : "") +
       '<span class="ai-cursor">▋</span>';
-    this.scrollToBottom();
+    if (stickToBottom) messages.scrollTop = messages.scrollHeight;
   }
 
   finalizeMessage(el, text) {
@@ -2875,39 +3237,7 @@ HERRAMIENTAS DISPONIBLES
         setTimeout(() => (btnCopy.textContent = "Copiar"), 2000);
       };
 
-      const btnInsert = document.createElement("button");
-      btnInsert.className = "ai-code-btn";
-      btnInsert.textContent = "Insertar";
-      btnInsert.onclick = () => {
-        const ed = this.state.editorInstance;
-        if (!ed) return;
-        const pos = ed.getPosition();
-        ed.executeEdits("nova-ai", [
-          {
-            range: ed.getSelection() || {
-              startLineNumber: pos.lineNumber,
-              startColumn: pos.column,
-              endLineNumber: pos.lineNumber,
-              endColumn: pos.column,
-            },
-            text: code,
-          },
-        ]);
-        ed.focus();
-      };
-
-      const btnReplace = document.createElement("button");
-      btnReplace.className = "ai-code-btn ai-code-btn--primary";
-      btnReplace.textContent = "↩ Reemplazar";
-      btnReplace.onclick = () => {
-        const ed = this.state.editorInstance;
-        if (!ed) return;
-        ed.executeEdits("nova-ai", [{ range: ed.getSelection(), text: code }]);
-        btnReplace.textContent = "✓";
-        setTimeout(() => (btnReplace.textContent = "↩ Reemplazar"), 2000);
-      };
-
-      actions.append(btnCopy, btnInsert, btnReplace);
+      actions.append(btnCopy);
     });
 
     // "Ver más" si el mensaje es largo
@@ -2956,103 +3286,163 @@ HERRAMIENTAS DISPONIBLES
   }
 
   async rollbackToUserMessage(messageId) {
-    if (this.isStreaming) this.stopGeneration();
-    await this.ensureCheckpointStoreReady();
-
-    const targetIndex = this.messages.findIndex(
-      (msg) => msg.role === "user" && msg.id === messageId,
-    );
-    if (targetIndex < 0) return;
-
-    const toRemove = this.messages.slice(targetIndex);
-    const checkpointIds = toRemove
-      .filter((msg) => msg.role === "user" && msg.checkpointId)
-      .map((msg) => msg.checkpointId)
-      .filter(Boolean)
-      .reverse();
-
-    let lastEditorState = null;
-    const errors = [];
-
-    for (const checkpointId of checkpointIds) {
-      const cp = checkpointManager.getById(checkpointId);
-      if (cp?.meta?.editorState) lastEditorState = cp.meta.editorState;
-      try {
-        const result = await checkpointManager.restoreCheckpoint(checkpointId);
-        errors.push(...(result.errors || []));
-      } catch (err) {
-        errors.push(err.message);
+    if (this._restoring) return { success: false, errors: ["Ya hay una restauración en curso."] };
+    const workspace = this.state.currentFolder;
+    const generation = this._workspaceGeneration;
+    const conversation = this.activeConversation;
+    const isCurrent = () => workspace === this.state.currentFolder
+      && generation === this._workspaceGeneration && conversation === this.activeConversation;
+    this._restoring = true;
+    let finishRestore;
+    this._restoreFinished = new Promise(resolve => { finishRestore = resolve; });
+    this.updateUIState?.();
+    let diskRestored = false;
+    try {
+      if (this.isStreaming || this._pendingSend) this.stopGeneration();
+      // A canceled provider may still be finishing an already-started tool.
+      // Its final after-snapshot must commit before conflict preflight runs.
+      while (this._inFlightTools?.size) await Promise.allSettled([...this._inFlightTools]);
+      if (!isCurrent()) return { success: false, errors: ["El proyecto o la conversación cambió; no se inició la restauración."] };
+      await this.ensureCheckpointStoreReady();
+      if (!isCurrent()) return { success: false, errors: ["El proyecto cambió; no se inició la restauración."] };
+      const dirty = (this.state.openTabs || []).filter(tab => tab.saved === false);
+      if (dirty.length) {
+        const error = "Guarda o descarta tus cambios sin guardar antes de restaurar código: " + dirty.map(tab => tab.path).join(", ");
+        this.showStatus(error, "error");
+        return { success: false, errors: [error] };
+      }
+      const targetIndex = this.messages.findIndex(message => message.role === "user" && message.id === messageId);
+      if (targetIndex < 0) return { success: false, errors: ["No se encontró el turno que se desea restaurar."] };
+      const owners = this.messages.slice(targetIndex).filter(message => message.role === "user" && message.checkpointId);
+      const checkpoints = [];
+      for (const message of owners) {
+        const checkpoint = checkpointManager.getById(message.checkpointId);
+        if (!checkpoint) throw new Error("No está disponible el checkpoint " + message.checkpointId + "; no se modificó ningún archivo.");
+        if (checkpoint.status !== "restored" && message.rollbackStatus !== "restored") checkpoints.push(checkpoint);
+      }
+      const ids = [...new Set(checkpoints.map(checkpoint => checkpoint.id))].reverse();
+      if (!ids.length) {
+        this.showStatus("El código de estos turnos ya está restaurado; el chat se conserva.", "info");
+        return { success: false, errors: ["No hay cambios pendientes de restaurar."] };
+      }
+      const result = await checkpointManager.restoreMany(ids);
+      if (!isCurrent()) return result;
+      if (!result.success) {
+        const details = [...(result.errors || []), ...(result.conflicts || []).map(conflict =>
+          typeof conflict === "string" ? conflict : `${conflict.path}: ${conflict.reason || "cambio posterior en conflicto"}`)];
+        const failure = "No se restauró el código. " + details.join("\n");
+        this.showStatus(failure, "error");
+        this.appendSystemNote(failure);
+        return result;
+      }
+      diskRestored = true;
+      const restoredAt = new Date().toISOString();
+      const note = "Código restaurado al estado anterior a este turno. Los mensajes y las respuestas del chat se conservaron.";
+      for (const message of owners) if (ids.includes(message.checkpointId)) {
+        message.rollbackStatus = "restored";
+        message.restoredAt = restoredAt;
+        message.rollbackNote = note;
+      }
+      // Save the factual disk result before asynchronous editor refresh, so a
+      // failed read cannot erase either the conversation or restoration record.
+      await this.queueConversationSave();
+      if (!isCurrent()) return result;
+      const editorState = checkpoints.find(checkpoint => checkpoint.meta?.editorState)?.meta.editorState;
+      const changedPaths = [...new Set([
+        ...(result.restored || []), ...(result.deleted || []),
+        ...checkpoints.flatMap(checkpoint => (checkpoint.entries || []).map(entry => entry.path)),
+      ])];
+      const refreshed = await this.restoreEditorState(editorState, { changedPaths, isCurrent });
+      if (!isCurrent()) return result;
+      this._clearEditorDiff?.();
+      this._readFiles = new Map();
+      this.lastToolCallsHash = null;
+      this.repetitionCount = 0;
+      this.processedEarlyCalls = null;
+      this._activeTurn = null;
+      this._currentCheckpointId = null;
+      this.state.emit("refreshTree");
+      this.renderMessages();
+      this.appendSystemNote(note);
+      if (refreshed.errors.length) this.showStatus("Código restaurado; no se pudieron actualizar algunos editores:\n" + refreshed.errors.join("\n"), "error");
+      else this.showStatus("Código restaurado. El chat se conserva.", "success");
+      return result;
+    } catch (error) {
+      if (isCurrent()) this.showStatus((diskRestored ? "El código se restauró, pero no se pudo completar la actualización: " : "No se restauró el código: ") + error.message, "error");
+      return { success: diskRestored, errors: [error.message] };
+    } finally {
+      this._restoring = false;
+      finishRestore();
+      this.updateUIState?.();
+      if (isCurrent()) {
+        for (const message of this.messages) if (message.role === "user" && message.checkpointId) {
+          this.attachRollbackActionToUserMessage(message.id, message.checkpointId);
+        }
       }
     }
-
-    if (lastEditorState) {
-      await this.restoreEditorState(lastEditorState);
-    }
-
-    const removedFilePaths = new Set();
-    for (const checkpointId of checkpointIds) {
-      const cp = checkpointManager.getById(checkpointId);
-      for (const entry of cp?.entries || []) {
-        removedFilePaths.add(entry.path);
-      }
-    }
-
-    this.messages = this.messages.slice(0, targetIndex);
-    await checkpointManager.removeMany(checkpointIds);
-    this.renderMessages();
-
-    for (const fp of removedFilePaths) {
-      try {
-        const r = await window.api.agentReadFile(fp);
-        if (r?.success) this.syncEditorIfOpen(fp, r.content);
-        else this.closeTabIfOpen(fp);
-      } catch {
-        this.closeTabIfOpen(fp);
-      }
-    }
-
-    this.state.emit("refreshTree");
-    this.lastToolCallsHash = null;
-    this.repetitionCount = 0;
-    this.processedEarlyCalls = null;
-    this._activeTurn = null;
-
-    if (errors.length) {
-      this.appendSystemNote(
-        `Rollback aplicado con ${errors.length} error(es) parciales.`,
-      );
-    } else {
-      this.appendSystemNote(
-        "Rollback aplicado. El chat y los archivos volvieron al estado previo.",
-      );
-    }
-
-    if (this.messages.length) this.saveConversation();
-    else this.newConversation();
   }
 
-  async restoreEditorState(editorState) {
-    if (!editorState) return;
-
-    this.state.openTabs = (editorState.openTabs || []).map((tab) => ({
-      path: tab.path,
-      content: tab.content,
-      saved: tab.saved !== false,
-      model: null,
-    }));
-    this.state.currentFile =
-      editorState.currentFile || this.state.openTabs[0]?.path || null;
-    this.state.emit("tabsChanged", this.state.openTabs);
-
-    if (this.state.currentFile) {
-      const tab = this.state.getTab(this.state.currentFile);
-      this.state.emit("fileOpened", {
-        filePath: this.state.currentFile,
-        content: tab?.content || "",
-      });
-    } else {
-      this.state.emit("editorClear");
+  async restoreEditorState(editorState, { changedPaths = [], isCurrent = () => true } = {}) {
+    const errors = [];
+    const unsaved = (editorState?.openTabs || []).filter(tab => tab.saved === false && typeof tab.content === "string");
+    const paths = [...new Set([
+      ...(this.state.openTabs || []).map(tab => tab.path), ...changedPaths, ...unsaved.map(tab => tab.path),
+    ])].filter(Boolean);
+    const getModel = filePath => {
+      const tab = this.state.getTab(filePath);
+      if (tab?.model && !tab.model.isDisposed?.()) return tab.model;
+      if (filePath === this.state.currentFile) return this.state.editorInstance?.getModel?.();
+      const monaco = this.state.monacoRef;
+      return monaco?.editor?.getModel?.(monaco.Uri.parse("inmemory:///" + filePath.replace(/\\/g, "/")));
+    };
+    const setContent = (filePath, content, saved) => {
+      const tab = this.state.getTab(filePath);
+      if (!tab) return;
+      const model = getModel(filePath);
+      if (model && model.getValue?.() !== content) model.setValue(content);
+      tab.content = content;
+      if (saved) {
+        tab.saved = true;
+        this.state.markSaved?.(filePath, content);
+      } else {
+        // Let markDirty publish the tab's unsaved indicator after model events.
+        tab.saved = true;
+        this.state.markDirty(filePath);
+      }
+    };
+    for (const filePath of paths) {
+      if (!isCurrent()) return { errors };
+      try {
+        this.ensureWorkspacePath(filePath, "No se puede actualizar un editor fuera del proyecto");
+        const response = await window.api.agentReadFile(filePath);
+        if (!isCurrent()) return { errors };
+        const tab = this.state.getTab(filePath);
+        if (tab?.saved === false) {
+          errors.push(filePath + ": se conservaron cambios sin guardar realizados durante la restauración.");
+          continue;
+        }
+        if (response?.success && typeof response.content === "string") setContent(filePath, response.content, true);
+        else if (response?.code === "ENOENT" || /\bENOENT\b/.test(response?.error || "")) this.closeTabIfOpen(filePath);
+        else if (!tab && (["EISDIR", "NOT_A_FILE", "BINARY_FILE"].includes(response?.code) || /\bEISDIR\b/.test(response?.error || ""))) continue;
+        else errors.push(filePath + ": " + (response?.error || "No se pudo leer el archivo restaurado."));
+      } catch (error) {
+        if (!isCurrent()) return { errors };
+        if (error.code === "ENOENT" || /\bENOENT\b/.test(error.message)) this.closeTabIfOpen(filePath);
+        else errors.push(filePath + ": " + error.message);
+      }
     }
+    for (const original of unsaved) {
+      if (!isCurrent()) return { errors };
+      try {
+        this.ensureWorkspacePath(original.path, "No se puede recuperar un buffer fuera del proyecto");
+        const existing = this.state.getTab(original.path);
+        if (existing?.saved === false) continue; // Preserve newer user typing.
+        if (!existing) this.state.openFile(original.path, original.content);
+        setContent(original.path, original.content, false);
+      } catch (error) { errors.push(original.path + ": " + error.message); }
+    }
+    if (isCurrent()) this.state.emit("tabsChanged", this.state.openTabs);
+    return { errors };
   }
 
   renderMessages() {
@@ -3070,7 +3460,9 @@ HERRAMIENTAS DISPONIBLES
         this.appendMessage(msg);
       } else if (msg.role === "assistant") {
         const el = this.appendMessage(msg);
-        this.finalizeMessage(el, this.stripToolCalls(msg.content));
+        this.finalizeMessage(el, msg.displayContent || this.stripToolCalls(msg.content));
+      } else if (msg.role === "system" && msg.restoration) {
+        this.appendSystemNote(msg.content);
       }
     });
     this.updateTokenCount();
@@ -3107,10 +3499,10 @@ HERRAMIENTAS DISPONIBLES
     else el.style.color = "var(--text-tertiary)";
   }
 
-  async summarizeOldContext() {
-    this.appendSystemNote("Comprimiendo contexto...");
+  async summarizeOldContext(isCurrent = () => true) {
+    if (this._contextSummary?.throughCount >= this.messages.length - 10) return;
+    this.appendSystemNote("Resumiendo contexto; el historial completo se conserva.");
     const toSummarize = this.messages.slice(0, -10);
-    const lastTen = this.messages.slice(-10);
 
     const summaryPrompt = [
       {
@@ -3127,13 +3519,11 @@ HERRAMIENTAS DISPONIBLES
     let summary = "";
     try {
       const res = await this.chat(summaryPrompt);
+      if (!isCurrent()) return;
       summary = res || "Resumen no disponible.";
 
-      this.messages = [
-        { role: "assistant", content: `RESUMEN PREVIO: ${summary}` },
-        ...lastTen,
-      ];
-      this.renderMessages();
+      this._contextSummary = { content: summary, throughCount: toSummarize.length };
+      await this.saveConversation();
     } catch (err) {
       console.warn("Error summarizing context:", err);
     }
@@ -3156,80 +3546,144 @@ HERRAMIENTAS DISPONIBLES
   loadConversations() {
     try {
       const raw = JSON.parse(localStorage.getItem("ide_chat_history") || "[]");
-      return Array.isArray(raw)
-        ? raw.map((conv) => ({
-            ...conv,
-            messages: this.normalizeStoredMessages(conv.messages || []),
-          }))
-        : [];
-    } catch {
-      return [];
+      const workspace = this.state.currentFolder || null;
+      return Array.isArray(raw) ? raw.filter(conv => (conv.workspace || null) === workspace).map(conv => ({
+        ...conv, messages: this.normalizeStoredMessages(conv.messages || []),
+      })) : [];
+    } catch { return []; }
+  }
+
+  async saveConversations() {
+    const workspace = this.state.currentFolder;
+    if (workspace && window.api.agentHistorySaveConversation) {
+      for (const conversation of this.conversations) {
+        await window.api.agentHistorySaveConversation(workspace, conversation);
+      }
+    } else {
+      localStorage.setItem("ide_chat_history", JSON.stringify(this.conversations));
     }
   }
 
-  saveConversations() {
-    localStorage.setItem(
-      "ide_chat_history",
-      JSON.stringify(this.conversations),
-    );
-  }
-
-  saveConversation() {
-    if (!this.messages.length) return;
-    const firstUser = this.messages.find((m) => m.role === "user");
-    const title = firstUser
-      ? (firstUser.displayContent || firstUser.content).slice(0, 60) +
-        ((firstUser.displayContent || firstUser.content).length > 60
-          ? "..."
-          : "")
-      : "Sin título";
-    const conv = {
-      id: this.activeConversation || generateId(),
-      title,
-      date: new Date().toISOString(),
-      messages: [...this.messages],
-      model: this.activeModel,
-      provider: this.provider,
+  async saveConversation() {
+    if (!this.messages.length || this._deletingConversationIds?.has(this.activeConversation)) return;
+    const workspace = this._conversationWorkspace === undefined ? this.state.currentFolder || null : this._conversationWorkspace;
+    const firstUser = this.messages.find(message => message.role === "user");
+    const title = String(firstUser?.displayContent || firstUser?.content || "Sin título").slice(0, 80);
+    this.activeConversation ||= generateId();
+    const conversation = JSON.parse(JSON.stringify({
+      id: this.activeConversation, title, workspace,
+      date: new Date().toISOString(), messages: this.messages,
+      model: this.activeModel, provider: this.provider, mode: this.mode,
+      contextSummary: this._contextSummary || null,
+    }));
+    this.conversations ||= [];
+    const index = this.conversations.findIndex(item => item.id === conversation.id);
+    if (index >= 0) this.conversations[index] = conversation;
+    else this.conversations.unshift(conversation);
+    const commit = async () => {
+      if (workspace && window.api.agentHistorySaveConversation) {
+        await window.api.agentHistorySaveConversation(workspace, conversation);
+      } else if (!workspace) {
+        localStorage.setItem("ide_chat_history", JSON.stringify(this.conversations));
+      } else {
+        throw new Error("El historial persistente no está disponible. Reinicia NVCode antes de modificar el proyecto.");
+      }
     };
-    const idx = this.conversations.findIndex((c) => c.id === conv.id);
-    if (idx >= 0) this.conversations[idx] = conv;
-    else {
-      this.conversations.unshift(conv);
-      this.activeConversation = conv.id;
-    }
-    if (this.conversations.length > 50)
-      this.conversations = this.conversations.slice(0, 50);
-    this.saveConversations();
+    const pending = (this._conversationSaveQueue || Promise.resolve()).catch(() => {}).then(commit);
+    this._conversationSaveQueue = pending;
+    return pending;
   }
 
-  loadConversation(id) {
-    const conv = this.conversations.find((c) => c.id === id);
-    if (!conv) return;
+  queueConversationSave() {
+    const pending = this.saveConversation();
+    pending?.catch(error => {
+      console.error("[Nova AI] No se pudo guardar la conversación:", error);
+      this.showStatus?.("No se pudo guardar el historial: " + error.message, "error");
+    });
+    return pending;
+  }
+
+  async loadConversation(id) {
+    if (this._restoring || this._deletingConversationIds?.has(id)) return;
+    if (!this.conversations.some(item => item.id === id)) return;
+    const navigation = {};
+    this._conversationNavigation = navigation;
+    const workspace = this.state.currentFolder;
+    const generation = this._workspaceGeneration;
+    const isCurrent = () => this._conversationNavigation === navigation &&
+      workspace === this.state.currentFolder && generation === this._workspaceGeneration;
+    try {
+    if (this.isStreaming || this._pendingSend) this.stopGeneration();
+    this._activeTurn = null;
+    await Promise.allSettled([...(this._inFlightTools || [])]);
+    if (!isCurrent()) return;
+    await this.saveConversation();
+    if (!isCurrent()) return;
+    // Saving replaces the stored record with the latest partial response.
+    // Resolve it after the drain/save, never from a stale pre-await object.
+    const conversation = this.conversations.find(item => item.id === id);
+    if (!conversation || this._deletingConversationIds?.has(id)) return;
+    this._activeTurn = null;
+    this._currentCheckpointId = null;
+    this._readFiles = new Map();
     this.activeConversation = id;
-    this.messages = this.normalizeStoredMessages([...conv.messages]);
-    this.activeModel = conv.model || this.activeModel;
-    this.provider = conv.provider || "ollama";
-
+    this.messages = this.normalizeStoredMessages(JSON.parse(JSON.stringify(conversation.messages || [])));
+    this.activeModel = conversation.model || this.activeModel;
+    this.provider = conversation.provider || "ollama";
+    this.mode = conversation.mode || this.mode;
+    this._contextSummary = conversation.contextSummary || null;
     this.renderMessages();
-
-    const provSel = this.container.querySelector("#ai-provider-select");
-    const modSel = this.container.querySelector("#ai-model-select");
-    if (provSel) provSel.value = this.provider;
-    if (modSel) modSel.value = this.activeModel;
+    const provider = this.container.querySelector("#ai-provider-select");
+    const model = this.container.querySelector("#ai-model-select");
+    if (provider) provider.value = this.provider;
+    if (model) model.value = this.activeModel;
     this.updateBadge();
     this.switchTab("agent");
+    } finally {
+      if (this._conversationNavigation === navigation) this._conversationNavigation = null;
+    }
   }
 
-  deleteConversation(id) {
-    this.conversations = this.conversations.filter((c) => c.id !== id);
-    this.saveConversations();
-    if (this.activeConversation === id) this.newConversation();
-    else
-      this.container.querySelector("#ai-history-list").innerHTML =
-        this.renderHistoryList();
+  async deleteConversation(id) {
+    if (this._restoring || this._conversationDeletion) return;
+    const workspace = this.state.currentFolder;
+    const deletion = {};
+    this._conversationDeletion = deletion;
+    this._deletingConversationIds ||= new Set();
+    this._deletingConversationIds.add(id);
+    try {
+    if (this.activeConversation === id) {
+      this._conversationNavigation = null;
+      if (this.isStreaming || this._pendingSend) this.stopGeneration();
+      this._activeTurn = null;
+      await Promise.allSettled([...(this._inFlightTools || [])]);
+      await this.saveConversation();
+    }
+    await this._conversationSaveQueue;
+    if (workspace) await window.api.agentHistoryDeleteConversation(workspace, id);
+    if (workspace !== this.state.currentFolder) return;
+    this.conversations = this.conversations.filter(item => item.id !== id);
+    if (this.activeConversation === id) {
+      this.messages = [];
+      this.activeConversation = null;
+      this.newConversation();
+    } else {
+      const list = this.container.querySelector("#ai-history-list");
+      if (list) list.innerHTML = this.renderHistoryList();
+    }
+    if (!this.state.currentFolder) await this.saveConversations();
+    } finally {
+      this._deletingConversationIds.delete(id);
+      if (this._conversationDeletion === deletion) this._conversationDeletion = null;
+    }
   }
 
   newConversation() {
+    if (this._restoring) return;
+    this._conversationNavigation = null;
+    if (this.messages.length) this.queueConversationSave();
+    if (this.isStreaming || this._pendingSend) this.stopGeneration();
+    this._toolDrain = Promise.allSettled([...(this._inFlightTools || [])]);
     this.messages = [];
     this.activeConversation = null;
     this.pendingContext = null;
@@ -3237,59 +3691,59 @@ HERRAMIENTAS DISPONIBLES
     this.lastToolCallsHash = null;
     this.repetitionCount = 0;
     this._activeTurn = null;
-    this.container.querySelector("#ai-messages").innerHTML =
-      this.renderWelcome();
+    this._currentCheckpointId = null;
+    this._readFiles = new Map();
+    this._contextSummary = null;
+    this.container.querySelector("#ai-messages").innerHTML = this.renderWelcome();
     this.updateContextDisplay();
-
-    // Re-attach suggestion buttons
-    this.container.querySelectorAll(".ai-suggestion-btn").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        this.container.querySelector("#ai-input").value = btn.dataset.prompt;
+    this.container.querySelectorAll(".ai-suggestion-btn").forEach(button =>
+      button.addEventListener("click", () => {
+        this.container.querySelector("#ai-input").value = button.dataset.prompt;
         this.handleSend();
       }),
     );
-
     this.switchTab(this.activeTab === "history" ? "agent" : this.activeTab);
-    this.saveSession();
   }
 
-  async saveSession() {
-    if (!this.state.currentFolder) return; // sin carpeta no hay sesión
-    const session = {
-      messages: this.messages,
-      mode: this.mode,
-      model: this.activeModel,
-      provider: this.provider,
-      date: new Date().toISOString(),
-    };
-    const sessionPath = this.state.currentFolder + "/.ide/session.json";
-    await window.api.agentWriteFile(
-      sessionPath,
-      JSON.stringify(session, null, 2),
-    );
-  }
+  saveSession() { return this.saveConversation(); }
 
-  async loadSession() {
-    // Solo restaurar si hay carpeta abierta (la sesión tiene contexto de proyecto)
-    if (!this.state.currentFolder) return;
-    try {
-      await this.ensureCheckpointStoreReady();
-      const sessionPath = this.state.currentFolder + "/.ide/session.json";
-      const r = await window.api.agentReadFile(sessionPath);
-      if (!r?.success) return;
-      const session = JSON.parse(r.content);
-      if (!session?.messages?.length) return;
-      this.messages = this.normalizeStoredMessages(session.messages);
-      if (session.mode) this.mode = session.mode;
-      if (session.model) this.activeModel = session.model;
-      if (session.provider) this.provider = session.provider;
-      this.render();
-      this.attachEventListeners();
-      this.updateUIState();
+  async loadSession(generation = this._workspaceGeneration) {
+    const workspace = this.state.currentFolder || null;
+    this._conversationWorkspace = workspace;
+    await this.ensureCheckpointStoreReady();
+    if (generation !== this._workspaceGeneration || workspace !== (this.state.currentFolder || null)) return;
+    if (!workspace) {
+      this.conversations = this.loadConversations();
+      return;
+    }
+    const stored = await window.api.agentHistoryLoad(workspace);
+    if (generation !== this._workspaceGeneration || workspace !== this.state.currentFolder) return;
+    this.conversations = (stored.conversations || []).map(conversation => ({
+      ...conversation, messages: this.normalizeStoredMessages(conversation.messages || []),
+    })).sort((a, b) => Date.parse(b.date || b.updatedAt || 0) - Date.parse(a.date || a.updatedAt || 0));
+    for (const legacy of this.loadConversations()) {
+      if (!this.conversations.some(item => item.id === legacy.id)) {
+        await window.api.agentHistorySaveConversation(workspace, legacy);
+        this.conversations.push(legacy);
+      }
+    }
+    const latest = this.conversations[0];
+    if (latest) {
+      this.activeConversation = latest.id;
+      this.messages = JSON.parse(JSON.stringify(latest.messages));
+      for (const message of this.messages) {
+        if (message.status === "running" || message.status === "streaming") message.status = "interrupted";
+      }
+      this.activeModel = latest.model || this.activeModel;
+      this.provider = latest.provider || this.provider;
+      this.mode = latest.mode || this.mode;
+      this._contextSummary = latest.contextSummary || null;
       this.renderMessages();
-      this.switchTab("agent");
-      this.appendSystemNote("Sesión anterior restaurada.");
-    } catch {}
+      this.updateBadge();
+    }
+    const list = this.container.querySelector("#ai-history-list");
+    if (list) list.innerHTML = this.renderHistoryList();
+    await this.detectProjectType();
   }
 
   // ==========================================================================
@@ -3302,18 +3756,15 @@ HERRAMIENTAS DISPONIBLES
     const status = this.container.querySelector("#ai-status");
 
     if (this.isStreaming) {
-      sendBtn.style.display = "none";
-      stopBtn.style.display = "flex";
+      setSurfaceVisible(sendBtn, false, { display: 'flex', distance: 3 });
+      setSurfaceVisible(stopBtn, true, { display: 'flex', distance: 3 });
       const iter = this._streamIteration || 0;
-      const iterText = iter > 0 ? ` (paso ${iter}/15)` : "";
-      status.innerHTML = `<span class="ai-status-dot"></span>${
-        this.activeTab === "agent"
-          ? `Agente trabajando${iterText}...`
-          : "Generando..."
-      }`;
+      const maxIterations = this.state.settings?.maxIterations || 25;
+      const iterText = iter > 0 ? ` (paso ${iter}/${maxIterations})` : "";
+      status.innerHTML = `<span class="ai-status-dot"></span>Agente trabajando${iterText}...`;
     } else {
-      sendBtn.style.display = "flex";
-      stopBtn.style.display = "none";
+      setSurfaceVisible(sendBtn, true, { display: 'flex', distance: 3 });
+      setSurfaceVisible(stopBtn, false, { display: 'flex', distance: 3 });
       status.innerHTML = "";
     }
 
@@ -3321,6 +3772,8 @@ HERRAMIENTAS DISPONIBLES
   }
 
   updateBadge() {
+    this.state.aiModel = this.activeModel;
+    this.state.aiProvider = this.provider;
     const badge = this.container.querySelector("#ai-model-badge");
     if (badge) {
       badge.textContent = this.activeModel;
@@ -3328,63 +3781,6 @@ HERRAMIENTAS DISPONIBLES
       badge.setAttribute("aria-label", `Cambiar modelo. Modelo actual: ${this.activeModel}`);
     }
     this.state.emit('aiModelChanged', this.activeModel);
-  }
-
-  setupInlineCompletions() {
-    if (!window.monaco) return;
-
-    window.monaco.languages.registerInlineCompletionsProvider({
-      provideInlineCompletions: async (model, position, context, token) => {
-        // Solo en modos IA activos y si no es un archivo grande
-        if (this.mode !== "planner" && this.activeTab !== "agent") return;
-        if (token.isCancellationRequested) return;
-
-        const textBefore = model.getValueInRange({
-          startLineNumber: Math.max(1, position.lineNumber - 50),
-          startColumn: 1,
-          endLineNumber: position.lineNumber,
-          endColumn: position.column,
-        });
-
-        if (textBefore.length < 5) return;
-
-        try {
-          // Usamos la API de chat para obtener una sugerencia corta
-          const prompt = [
-            {
-              role: "system",
-              content:
-                "Eres un autocompletador de código. Provee el código para completar la línea actual. NO uses markdown, NO des explicaciones. Solo el CÓDIGO faltante.",
-            },
-            {
-              role: "user",
-              content: `Lenguaje: ${model.getLanguageId()}\nContexto:\n${textBefore}`,
-            },
-          ];
-
-          // Nota: Sería ideal un modelo más rápido o local para esto
-          const suggestion = await window.api.aiChat(prompt, this.activeModel);
-          if (!suggestion || token.isCancellationRequested) return;
-
-          return {
-            items: [
-              {
-                insertText: suggestion.trim(),
-                range: new window.monaco.Range(
-                  position.lineNumber,
-                  position.column,
-                  position.lineNumber,
-                  position.column,
-                ),
-              },
-            ],
-          };
-        } catch {
-          return { items: [] };
-        }
-      },
-      freeInlineCompletions: () => {},
-    });
   }
 
   _showServerPreview(stepEl, port, reqId) {
@@ -3659,6 +4055,13 @@ HERRAMIENTAS DISPONIBLES
     if (!wrap) return;
 
     const filename = filePath.split(/[/\\]/).pop();
+    const owner = [...this.messages].reverse().find(message => message.role === "user"
+      && message.checkpointId === this._currentCheckpointId)
+      || [...this.messages].reverse().find(message => message.role === "user" && message.checkpointId
+        && checkpointManager.getById(message.checkpointId)?.entries?.some(entry => entry.path === filePath));
+    const ownerId = owner?.id;
+    const workspace = this.state.currentFolder;
+    const conversation = this.activeConversation;
     const bar = document.createElement("div");
     bar.className = "editor-diff-bar";
     bar.innerHTML = `
@@ -3677,13 +4080,12 @@ HERRAMIENTAS DISPONIBLES
       this._clearEditorDiff();
 
     bar.querySelector(".editor-diff-btn--reject").onclick = async () => {
-      try {
-        await window.api.agentWriteFile(filePath, oldContent);
-        this.syncEditorIfOpen(filePath, oldContent);
-      } catch (e) {
-        console.error("Error al rechazar diff:", e);
+      if (!ownerId || workspace !== this.state.currentFolder || conversation !== this.activeConversation) {
+        this.showStatus("No hay un checkpoint disponible para rechazar este cambio con seguridad. El archivo y el chat se conservaron.", "error");
+        return;
       }
-      this._clearEditorDiff();
+      const result = await this.rollbackToUserMessage(ownerId);
+      if (result?.success && workspace === this.state.currentFolder && conversation === this.activeConversation) this._clearEditorDiff();
     };
 
     wrap.appendChild(bar);
@@ -3782,5 +4184,7 @@ HERRAMIENTAS DISPONIBLES
 // ============================================================================
 
 export function createAIAgent(container, state) {
-  return new AIAgent({ container, state }).mount();
+  const agent = new AIAgent({ container, state }).mount();
+  container.__nvcodeAgent = agent;
+  return agent;
 }

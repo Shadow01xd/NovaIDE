@@ -955,9 +955,9 @@
         "purpose": "Structural depth beneath temporary menus, theme selection, history and assistant settings."
       },
       {
-        "name": "welcome-refraction",
-        "value": "inset 0 1px 0 color-mix(in srgb, var(--text-primary) 16%, transparent), 0 12px 28px #0002",
-        "purpose": "Contained highlight and depth on the welcome identity monogram."
+        "name": "startup-reflection",
+        "value": "vertical inversion, 30% height, 2px blur, fading alpha",
+        "purpose": "Black-glass reflection of the supplied official planetary mark during real startup only."
       },
       {
         "name": "compact-sidebar-overlay",
@@ -985,6 +985,36 @@
         "name": "reduced-motion",
         "value": ".01ms",
         "purpose": "Reduced motion media query caps transitions and animations, with one animation iteration and automatic scrolling."
+      },
+      {
+        "name": "control-feedback",
+        "value": "120ms ease-out",
+        "purpose": "Color, border, opacity and pressed-control feedback."
+      },
+      {
+        "name": "view-reveal",
+        "value": "170ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Finite view and message arrival, scheduled on the next display frame."
+      },
+      {
+        "name": "panel-arrival",
+        "value": "220ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Small panel entrance without animating layout dimensions."
+      },
+      {
+        "name": "ghost-reveal",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Reveal proposed text without editing the model."
+      },
+      {
+        "name": "ghost-accept",
+        "value": "240ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Accepted-text highlight, disabled for reduced motion."
+      },
+      {
+        "name": "surface-exit",
+        "value": "150ms cubic-bezier(0.4, 0, 1, 1)",
+        "purpose": "Keep outgoing UI connected until its exit completes; a newer visibility request cancels stale cleanup."
       }
     ],
     "breakpoints": [
@@ -1109,11 +1139,11 @@
       "**Do** preserve visible keyboard focus, readable alternate themes, and reduced motion and transparency behavior.",
       "**Do** use shared outline SVG icons with accessible names on their containing controls.",
       "**Do** let long content wrap, truncate, or scroll within the panel instead of imposing a fixed result row height.",
-      "**Do** retain native Electron menus and window controls alongside the renderer workbench."
+      "**Do** retain native Electron shortcuts and window behavior behind the integrated header controls."
     ],
     "donts": [
       "**Don't** introduce a competing hardcoded interface palette in a component.",
-      "**Don't** spread the identity monogram's shadow and refraction to ordinary rows or controls.",
+      "**Don't** spread the startup reflection and light effects to ordinary rows or controls.",
       "**Don't** add perpetual decorative motion or hover movement to the working surfaces.",
       "**Don't** use accent or semantic colors to imply project state, diagnostics, connectivity, or outcomes that the application has not reported.",
       "**Don't** replace compact control typography with display styling or use monospace for ordinary operating controls."

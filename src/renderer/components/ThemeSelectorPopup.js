@@ -1,5 +1,6 @@
 import { createThemeSelector } from './ThemeSelector.js'
 import { icon } from '../utils/icons.js'
+import { setSurfaceVisible, removeSurface } from '../utils/surface-motion.js'
 
 export class ThemeSelectorPopup {
   constructor(themeManager) {
@@ -42,43 +43,26 @@ export class ThemeSelectorPopup {
   open() {
     if (this.isOpen) return
 
-    this.createPopup()
+    if (!this.popupElement?.isConnected) this.createPopup()
     
     this.positionPopup()
     
-    this.popupElement.style.opacity = '0'
-    this.popupElement.style.transform = 'translateY(-10px)'
     document.body.appendChild(this.popupElement)
-    
-    this.popupElement.offsetHeight
-    
-    this.popupElement.style.transition = 'all 0.2s ease-out'
-    this.popupElement.style.opacity = '1'
-    this.popupElement.style.transform = 'translateY(0)'
-    
     this.isOpen = true
-    
-    setTimeout(() => {
-      this.selector?.triggerElement?.focus()
-    }, 100)
+    const popup = this.popupElement
+    setSurfaceVisible(popup, true, { display: 'block' }).then(completed => {
+      if (completed && this.isOpen && this.popupElement === popup) this.selector?.triggerElement?.focus()
+    })
   }
 
   close() {
     if (!this.isOpen) return
 
-    this.popupElement.style.transition = 'all 0.2s ease-in'
-    this.popupElement.style.opacity = '0'
-    this.popupElement.style.transform = 'translateY(-10px)'
-    
-    setTimeout(() => {
-      if (this.popupElement && this.popupElement.parentNode) {
-        this.popupElement.parentNode.removeChild(this.popupElement)
-      }
-      this.popupElement = null
-      this.selector = null
-    }, 200)
-    
     this.isOpen = false
+    const popup = this.popupElement
+    return removeSurface(popup).then(completed => {
+      if (completed && this.popupElement === popup) { this.popupElement = null; this.selector = null }
+    })
   }
 
   createPopup() {

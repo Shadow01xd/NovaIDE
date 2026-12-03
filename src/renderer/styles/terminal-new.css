@@ -142,3 +142,46 @@
   font-family: var(--font-mono);
   font-size: 12px;
 }
+
+/* A persistent, visible separator replaces the browser's corner resize affordance. */
+.ide-terminal.terminal-resizable { min-height: 0; resize: none; }
+#resize-terminal.terminal-resize-handle {
+  position: relative;
+  inset: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 10px;
+  width: 100%;
+  height: 10px;
+  min-height: 10px;
+  margin: 0;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--glass-panel, var(--bg2));
+  z-index: 8;
+}
+#resize-terminal.terminal-resize-handle[hidden] { display: none; }
+.terminal-resize-grip { width: 58px; height: 3px; border-radius: 2px; background: var(--ui-border-hover, var(--text2)); transition: background-color 150ms ease-out, transform 150ms ease-out; }
+#resize-terminal:hover .terminal-resize-grip,
+#resize-terminal:focus-visible .terminal-resize-grip,
+.is-resizing-terminal .terminal-resize-grip { background: var(--accent); transform: scaleX(1.35); }
+#resize-terminal:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.is-resizing-terminal, .is-resizing-terminal * { cursor: ns-resize !important; }
+.is-resizing-terminal .ide-terminal { transition: none !important; }
+.term-size-controls { display: flex; gap: 2px; align-items: center; padding-right: 7px; margin-right: 1px; border-right: 1px solid var(--glass-border, var(--bg4)); }
+.term-tabs { min-width: 0; }
+.term-body { min-height: 0; }
+.term-actions { flex-shrink: 0; }
+.term-icon-btn:disabled { opacity: .35; cursor: not-allowed; }
+.ide-main.terminal-maximized > .ide-tabs,
+.ide-main.terminal-maximized > .editor-breadcrumb,
+.ide-main.terminal-maximized > .ide-editor-wrap { display: none; }
+.ide-main.terminal-maximized > .ide-terminal { flex: 1; border-top: 0; }
+@media (max-width: 768px) {
+  .term-header { padding-right: 7px; padding-left: 7px; }
+  .term-tab { padding: 0 7px; }
+  .term-actions { gap: 2px; }
+  .term-size-controls { padding-right: 4px; }
+}

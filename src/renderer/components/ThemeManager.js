@@ -61,7 +61,11 @@ export class ThemeManager {
       return this.initPromise
     }
 
-    this.initPromise = this._doInit()
+    this.initPromise = this._doInit().catch(error => {
+      // A failed editor download must remain retryable.
+      this.initPromise = null
+      throw error
+    })
     return this.initPromise
   }
 
@@ -70,50 +74,74 @@ export class ThemeManager {
   }
 
   async _doInit() {
+    // Monaco is essential. Propagate its failure to the startup recovery UI.
+    await this._waitForMonaco()
+
     try {
-      // Esperar a que Monaco esté disponible
-      await this._waitForMonaco()
-
-      // Registrar temas en Monaco
       this._registerMonacoThemes()
-
-      // Cargar tema guardado o detectar del sistema
       await this._loadSavedTheme()
-
-      // Cargar temas de extensiones
-      await this._loadExtensionThemes()
-
-      // Aplicar tema inicial
       this.applyTheme(this.currentTheme)
-
       console.log(`ThemeManager inicializado con tema: ${this.currentTheme}`)
     } catch (error) {
       console.error('Error al inicializar ThemeManager:', error)
-      // Fallback a tema oscuro
       this.currentTheme = 'dark'
       this.applyTheme('dark')
     }
+
+    // Extension services are optional: a pending IPC must not hide the editor.
+    this.extensionThemesPromise = this._loadExtensionThemes().catch(error => {
+      console.error('Error al cargar temas de extensiones:', error)
+    })
   }
 
   /**
    * Espera a que Monaco Editor esté disponible
    */
-  async _waitForMonaco() {
-    if (window.monaco) {
+  async _waitForMonaco({ timeoutMs = 15000, pollIntervalMs = 50 } = {}) {
+    const isReady = () => typeof window.monaco?.editor?.create === 'function'
+      && typeof window.monaco?.editor?.defineTheme === 'function'
+    if (isReady()) {
       this.monacoReady = true
       return
     }
 
-    return new Promise((resolve) => {
-      const checkMonaco = () => {
-        if (window.monaco) {
+    this.monacoReady = false
+    return new Promise((resolve, reject) => {
+      let settled = false
+      let pollTimer = null
+      let timeoutTimer = null
+      const finish = error => {
+        if (settled) return
+        settled = true
+        clearTimeout(pollTimer)
+        clearTimeout(timeoutTimer)
+        if (error) reject(error)
+        else {
           this.monacoReady = true
           resolve()
-        } else {
-          setTimeout(checkMonaco, 100)
         }
       }
-      checkMonaco()
+      timeoutTimer = setTimeout(() => {
+        const error = new Error('No se pudo cargar el editor. Comprueba la conexión y vuelve a intentarlo.')
+        error.code = 'MONACO_LOAD_TIMEOUT'
+        finish(error)
+      }, timeoutMs)
+
+      if (window.monacoReady?.then) {
+        // The loader reports errors immediately; the deadline also covers a
+        // stalled download. No polling or minimum display delay is required.
+        Promise.resolve(window.monacoReady).then(() => {
+          if (isReady()) finish()
+          else finish(new Error('El editor no está disponible después de cargar sus recursos.'))
+        }, error => finish(error || new Error('No se pudo cargar el editor.')))
+      } else {
+        const checkMonaco = () => {
+          if (settled) return
+          if (isReady()) finish()
+          else pollTimer = setTimeout(checkMonaco, pollIntervalMs)
+        }
+        checkMonaco()
+      }
     })
   }
 

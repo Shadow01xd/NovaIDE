@@ -5,6 +5,8 @@ import { createTabs }          from './components/tabs.js'
 import { createSidebar }       from './components/sidebar-new.js'
 import { createAIAgent }       from './components/ai-agent.js'
 import { createTerminalPanel } from './components/terminal.js'
+import { createTerminalLayout } from './components/terminal-layout.js'
+import { createWindowChrome } from './components/window-chrome.js'
 import { createStatusBar }     from './components/statusbar.js'
 import { createExtensionsPanel } from './components/ExtensionsPanel.js'
 import { DragAndDropManager }  from './components/drag-drop.js'
@@ -15,13 +17,29 @@ import { createThemeSelectorPopup } from './components/ThemeSelectorPopup.js'
 import { createPreviewUrlPopup } from './components/PreviewUrlPopup.js'
 import { createHistoryTimeline } from './components/history-timeline.js'
 import { historyManager } from './utils/history-manager.js'
+import { initializeWorkbenchMotion } from './utils/workbench-motion.js'
+import { setSurfaceVisible, isSurfaceVisible } from './utils/surface-motion.js'
 import { icon } from './utils/icons.js'
 import './styles/history-timeline.css'
 import './styles/terminal-new.css'
 import './styles/glass.css'
+import './styles/motion.css'
+import './styles/window-chrome.css'
 
 // Cargar settings guardados
-const savedSettings = await window.api.getSettings()
+async function readStartupSettings() {
+  let deadline
+  try {
+    return await Promise.race([
+      window.api.getSettings(),
+      new Promise(resolve => { deadline = setTimeout(() => resolve(null), 4000) }),
+    ])
+  } catch (error) {
+    console.warn('[Startup] Using default settings:', error)
+    return null
+  } finally { clearTimeout(deadline) }
+}
+const savedSettings = await readStartupSettings()
 if (savedSettings?.settings) Object.assign(state.settings, savedSettings.settings)
 if (savedSettings?.aiModel)  state.aiModel = savedSettings.aiModel
 if (savedSettings?.sidebarWidth) state.sidebarWidth = savedSettings.sidebarWidth
@@ -33,16 +51,33 @@ const MOBILE_BREAKPOINT = 768
 
 // ── Layout HTML ──────────────────────────────────────────────────────────────
 document.getElementById('app').innerHTML = buildLayout()
+const disposeWindowChrome = createWindowChrome(document.querySelector('.workbench-toolbar'))
+window.addEventListener('beforeunload', disposeWindowChrome, { once: true })
+const terminalLayout = createTerminalLayout(document.getElementById('terminal'), document.getElementById('ide-main'), state)
 
 function buildLayout() {
   return `
     <header class="workbench-toolbar" aria-label="Controles del espacio de trabajo">
-      <div class="workbench-brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 21V7l14 14V7"/></svg><span>NVCode</span></div>
+      <div class="workbench-leading">
+        <div class="workbench-brand"><div class="workbench-brand-slot" id="workbench-brand-slot"><img class="workbench-brand-mark" src="${import.meta.env.BASE_URL}branding/nvcode-mark.png" alt="" width="1254" height="1254" draggable="false"/></div><span class="workbench-wordmark">NVCode</span></div>
+        <nav class="workbench-menubar" role="menubar" aria-label="Menú principal">
+          <button type="button" role="menuitem" data-app-menu="file" aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="Alt+A" tabindex="0">Archivo</button>
+          <button type="button" role="menuitem" data-app-menu="edit" aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="Alt+E" tabindex="-1">Editar</button>
+          <button type="button" role="menuitem" data-app-menu="view" aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="Alt+V" tabindex="-1">Ver</button>
+        </nav>
+      </div>
       <button class="workbench-project" id="workbench-project" title="Abrir carpeta (Ctrl+Shift+O)">${icon('folder', 15)}<span id="workbench-project-name">Abrir proyecto</span><kbd>Ctrl Shift O</kbd></button>
-      <div class="workbench-layout" role="group" aria-label="Paneles">
+      <div class="workbench-trailing">
+        <div class="workbench-layout" role="group" aria-label="Paneles">
         <button id="workbench-explorer" title="Explorador (Ctrl+B)" aria-label="Mostrar u ocultar explorador" aria-pressed="true">${icon('panelLeft', 17)}</button>
         <button id="workbench-terminal" title="Terminal (Ctrl+Ñ)" aria-label="Mostrar u ocultar terminal" aria-pressed="false">${icon('terminal', 17)}</button>
         <button id="workbench-ai" title="Asistente IA (Ctrl+Shift+L)" aria-label="Mostrar u ocultar asistente IA" aria-pressed="true">${icon('panelRight', 17)}</button>
+        </div>
+        <div class="window-controls" role="group" aria-label="Controles de ventana">
+          <button type="button" data-window-action="minimize" title="Minimizar" aria-label="Minimizar">${icon('windowMinimize', 15)}</button>
+          <button type="button" data-window-action="toggleMaximize" title="Maximizar" aria-label="Maximizar" aria-pressed="false">${icon('windowMaximize', 15)}</button>
+          <button type="button" data-window-action="close" title="Cerrar" aria-label="Cerrar">${icon('close', 15)}</button>
+        </div>
       </div>
     </header>
     <div class="ide" id="ide">
@@ -69,7 +104,7 @@ function buildLayout() {
 function buildWelcome() {
   return `
     <div class="welcome-inner">
-      <div class="welcome-logo" aria-hidden="true"><svg viewBox="0 0 80 80"><path class="welcome-mark-back" d="M20 59V21l40 38V21"/><path class="welcome-mark-front" d="M20 59V21l40 38V21"/></svg></div>
+      <div class="welcome-logo welcome-logo-official" aria-hidden="true"><img src="${import.meta.env.BASE_URL}branding/nvcode-mark.png" alt="" width="1254" height="1254" draggable="false"/></div>
       <h1 class="welcome-title">NVCode</h1>
       <p class="welcome-sub">Tu espacio para crear.</p>
       <p class="welcome-description">Abre un proyecto y empieza a trabajar con tu código, tu terminal y tu asistente IA en un solo lugar.</p>
@@ -91,7 +126,7 @@ function buildWelcome() {
 
 // ── Inicializar sistema de temas e iconos ────────────────────────────────────
 await themeManager.init()
-await iconThemeManager.init()
+void iconThemeManager.init()
 
 // ── Inicializar componentes ──────────────────────────────────────────────────
 const sidebarElement = document.getElementById('sidebar')
@@ -106,13 +141,15 @@ window.__editorInstance = editor
 
 // Snippets
 const snippetManager = new SnippetManager(window.monaco)
-await snippetManager.init()
+void snippetManager.init()
 window.__snippetManager = snippetManager
 
 createAIAgent(document.getElementById('ai-panel'), state)
 createStatusBar(document.getElementById('statusbar'), state)
 const previewUrlPopup = createPreviewUrlPopup(state)
 createHistoryTimeline(document.getElementById('ide-main'), state)
+const disposeWorkbenchMotion = initializeWorkbenchMotion(state)
+window.addEventListener('beforeunload', disposeWorkbenchMotion, { once: true })
 
 // ── Drag and Drop Manager ────────────────────────────────────────────────────
 new DragAndDropManager(state)
@@ -150,34 +187,47 @@ function applyResponsivePanelSizing() {
   const minAiWidth = window.innerWidth <= STACKED_AI_BREAKPOINT ? 0 : 260
   const safeAiWidth = Math.max(minAiWidth, Math.min(state.aiPanelWidth, maxAiWidth))
   aiPanelEl.style.width = safeAiWidth + 'px'
-  terminalEl.style.height = state.terminalHeight + 'px'
+  terminalLayout.update()
 }
 
 // ── Aplicar anchos guardados ───────────────────────────────────────────────────
 applyResponsivePanelSizing()
 
 // ── Aplicar estado inicial de paneles ───────────────────────────────────────────
-document.getElementById('ai-panel').style.display = state.aiPanelOpen ? 'flex' : 'none'
-document.getElementById('resize-ai').style.display = state.aiPanelOpen ? 'block' : 'none'
-document.getElementById('terminal').style.display = state.terminalOpen ? 'flex' : 'none'
+// Start visible peripheral panels through the same lifecycle as later toggles.
+// The model/editor is already available; appearance never delays editor input.
+document.getElementById('sidebar').style.display = 'none'
+document.getElementById('ai-panel').style.display = 'none'
+setExplorerVisible(true)
+setAIVisible(state.aiPanelOpen)
 
 // ── Terminal (lazy — solo se crea al abrir) ──────────────────────────────────
 let terminalCreated = false
-function toggleTerminal() {
-  state.terminalOpen = !state.terminalOpen
+function setTerminalVisible(open) {
+  state.terminalOpen = open
+  if (!open) terminalLayout.cancelDrag()
   const termEl = document.getElementById('terminal')
-  termEl.style.display = state.terminalOpen ? 'flex' : 'none'
-  if (state.terminalOpen && !terminalCreated) {
+  if (open && !terminalCreated) {
     terminalCreated = true
     createTerminalPanel(termEl, state)
   }
+  document.getElementById('workbench-terminal')?.setAttribute('aria-pressed', String(open))
+  const transition = setSurfaceVisible(termEl, open, { display: 'flex', axis: 'y', direction: 1 })
+  // A maximized terminal remains the outgoing surface until its exit finishes.
+  // Restore the editor after it has actually left, not midway through the fade.
+  if (open) terminalLayout.update()
+  transition.then(completed => {
+    if (completed) terminalLayout.update()
+  })
+  return transition
 }
+function toggleTerminal() {
+  setTerminalVisible(!state.terminalOpen)
+}
+setTerminalVisible(state.terminalOpen)
 
 state.on('panelToggle', ({ panel, open }) => {
-  if (panel === 'terminal') {
-    document.getElementById('terminal').style.display = open ? 'flex' : 'none'
-    state.terminalOpen = open
-  }
+  if (panel === 'terminal') setTerminalVisible(open)
 })
 
 async function ensureLiveServerRunning() {
@@ -230,70 +280,65 @@ window.api.onPreviewReload(() => {
 
 // ── Panel IA ─────────────────────────────────────────────────────────────────
 function toggleAI() {
+  return setAIVisible(!state.aiPanelOpen)
+}
+
+function setAIVisible(open) {
   const aiEl    = document.getElementById('ai-panel')
   const resizeEl = document.getElementById('resize-ai')
   
   if (!aiEl || !resizeEl) return
   
-  state.aiPanelOpen = !state.aiPanelOpen
-  aiEl.style.display    = state.aiPanelOpen ? 'flex' : 'none'
-  resizeEl.style.display = state.aiPanelOpen ? 'block' : 'none'
+  state.aiPanelOpen = open
+  document.getElementById('workbench-ai')?.setAttribute('aria-pressed', String(open))
+  if (open) resizeEl.style.display = 'block'
+  return setSurfaceVisible(aiEl, open, { display: 'flex', axis: 'x', direction: 1 }).then(completed => {
+    if (completed && !state.aiPanelOpen) resizeEl.style.display = 'none'
+    if (completed) applyResponsivePanelSizing()
+    return completed
+  })
 }
 
 function closeAI() {
-  const aiEl    = document.getElementById('ai-panel')
-  const resizeEl = document.getElementById('resize-ai')
-  
-  if (!aiEl || !resizeEl) return
-  
-  state.aiPanelOpen = false
-  aiEl.style.display    = 'none'
-  resizeEl.style.display = 'none'
+  return setAIVisible(false)
 }
 
 // ── Sidebar/Explorador ───────────────────────────────────────────────────────
 function toggleExplorer() {
+  return setExplorerVisible(!isSurfaceVisible(document.getElementById('sidebar')))
+}
+
+function setExplorerVisible(open) {
   const sidebar = document.getElementById('sidebar')
   const resizeHandle = document.getElementById('resize-sidebar')
-  const isVisible = sidebar.style.display !== 'none'
-  
-  if (isVisible) {
-    // Minimizar sidebar
-    sidebar.style.display = 'none'
-    resizeHandle.style.display = 'none'
-    // Guardar el ancho actual antes de ocultar
+
+  document.getElementById('workbench-explorer')?.setAttribute('aria-pressed', String(open))
+  if (!open) {
+    // Capture before the node leaves layout, including a reversed exit.
     if (!state.sidebarWidthBeforeHide) {
       state.sidebarWidthBeforeHide = sidebar.offsetWidth || state.sidebarWidth
     }
   } else {
-    // Mostrar sidebar
-    sidebar.style.display = 'flex'
     resizeHandle.style.display = 'block'
-    // Restaurar el ancho guardado o usar el valor por defecto
     const width = state.sidebarWidthBeforeHide || state.sidebarWidth || 250
     sidebar.style.width = width + 'px'
     state.sidebarWidthBeforeHide = null
   }
+  return setSurfaceVisible(sidebar, open, { display: 'flex', axis: 'x', direction: -1 }).then(completed => {
+    if (completed && !isSurfaceVisible(sidebar)) resizeHandle.style.display = 'none'
+    if (completed) applyResponsivePanelSizing()
+    return completed
+  })
 }
 
 function closeExplorer() {
-  const sidebar = document.getElementById('sidebar')
-  const resizeHandle = document.getElementById('resize-sidebar')
-  
-  // Cerrar sidebar (solo ocultar, no toggle)
-  sidebar.style.display = 'none'
-  resizeHandle.style.display = 'none'
-  
-  // Guardar el ancho actual antes de ocultar
-  if (!state.sidebarWidthBeforeHide) {
-    state.sidebarWidthBeforeHide = sidebar.offsetWidth || state.sidebarWidth
-  }
+  return setExplorerVisible(false)
 }
 
 // ── Welcome screen ────────────────────────────────────────────────────────────
 state.on('fileOpened', () => {
-  document.getElementById('welcome').style.display = 'none'
-  document.getElementById('editor').style.display  = 'block'
+  setSurfaceVisible(document.getElementById('welcome'), false, { display: 'flex', axis: 'y', direction: -1 })
+  setSurfaceVisible(document.getElementById('editor'), true, { display: 'block', axis: 'y', direction: 1 })
   const breadcrumb = document.getElementById('editor-breadcrumb')
   const filePath = state.currentFile || ''
   const relativePath = state.currentFolder && filePath.startsWith(state.currentFolder)
@@ -304,8 +349,8 @@ state.on('fileOpened', () => {
 })
 state.on('editorClear', () => {
   if (state.openTabs.length === 0) {
-    document.getElementById('welcome').style.display = 'flex'
-    document.getElementById('editor').style.display  = 'none'
+    setSurfaceVisible(document.getElementById('welcome'), true, { display: 'flex', axis: 'y', direction: -1 })
+    setSurfaceVisible(document.getElementById('editor'), false, { display: 'block', axis: 'y', direction: 1 })
     document.getElementById('editor-breadcrumb').hidden = true
   }
 })
@@ -313,7 +358,9 @@ state.on('editorClear', () => {
 // The main process limits the AI agent to the open project, so it must learn
 // about every folder change, wherever it comes from (menu, sidebar, drag & drop).
 state.on('projectFolderChanged', (folder) => {
-  if (folder) window.api.sendProjectRoot(folder)
+  // The agent acknowledges the new root after draining the previous turn and
+  // its durable history writes. Avoid switching the backend underneath them.
+  if (!window.api.agentSetWorkspace) window.api.sendProjectRoot(folder || null)
   const projectName = document.getElementById('workbench-project-name')
   projectName.textContent = folder ? folder.split(/[\\/]/).filter(Boolean).pop() : 'Abrir proyecto'
   document.getElementById('workbench-project').title = folder || 'Abrir carpeta (Ctrl+Shift+O)'
@@ -327,11 +374,11 @@ document.getElementById('workbench-ai').addEventListener('click', toggleAI)
 // Panel visibility can change through menus, shortcuts, or component controls.
 const panelVisibilityObserver = new MutationObserver(() => {
   for (const [button, panel] of [['explorer', 'sidebar'], ['terminal', 'terminal'], ['ai', 'ai-panel']]) {
-    document.getElementById('workbench-' + button).setAttribute('aria-pressed', document.getElementById(panel).style.display !== 'none')
+    document.getElementById('workbench-' + button).setAttribute('aria-pressed', String(isSurfaceVisible(document.getElementById(panel))))
   }
 })
 for (const panel of ['sidebar', 'terminal', 'ai-panel']) {
-  panelVisibilityObserver.observe(document.getElementById(panel), { attributes: true, attributeFilter: ['style'] })
+  panelVisibilityObserver.observe(document.getElementById(panel), { attributes: true, attributeFilter: ['style', 'data-surface-state'] })
 }
 document.getElementById('workbench-terminal').setAttribute('aria-pressed', state.terminalOpen)
 document.getElementById('workbench-ai').setAttribute('aria-pressed', state.aiPanelOpen)
@@ -489,6 +536,7 @@ document.addEventListener('keydown', async (e) => {
 // ── Resize handle del sidebar ───────────────────────────────────────────────────
 const resizeSidebar = document.getElementById('resize-sidebar')
 let resizingSidebar = false, startXSidebar = 0, startWSidebar = 0
+let sidebarResizeFrame = null, pendingSidebarWidth = null
 
 function resetGlobalInteractionState() {
   document.body.style.cursor = ''
@@ -497,9 +545,22 @@ function resetGlobalInteractionState() {
 }
 
 function stopAllResizing() {
+  if (sidebarResizeFrame) cancelAnimationFrame(sidebarResizeFrame)
+  sidebarResizeFrame = null
+  if (pendingSidebarWidth != null) {
+    document.getElementById('sidebar').style.width = pendingSidebarWidth + 'px'
+    state.sidebarWidth = pendingSidebarWidth
+    pendingSidebarWidth = null
+  }
+  if (aiResizeFrame) cancelAnimationFrame(aiResizeFrame)
+  aiResizeFrame = null
+  if (pendingAIWidth != null) {
+    applyAIWidth(pendingAIWidth)
+    pendingAIWidth = null
+  }
   resizingSidebar = false
   resizingAI = false
-  resizingTerminal = false
+  terminalLayout.cancelDrag()
   resetGlobalInteractionState()
 }
 
@@ -514,8 +575,15 @@ resizeSidebar.addEventListener('mousedown', (e) => {
 document.addEventListener('mousemove', (e) => {
   if (!resizingSidebar) return
   const newW = Math.max(150, Math.min(600, startWSidebar + (e.clientX - startXSidebar)))
-  document.getElementById('sidebar').style.width = newW + 'px'
-  state.sidebarWidth = newW
+  pendingSidebarWidth = newW
+  if (sidebarResizeFrame) return
+  sidebarResizeFrame = requestAnimationFrame(() => {
+    sidebarResizeFrame = null
+    if (pendingSidebarWidth == null) return
+    document.getElementById('sidebar').style.width = pendingSidebarWidth + 'px'
+    state.sidebarWidth = pendingSidebarWidth
+    pendingSidebarWidth = null
+  })
 })
 
 document.addEventListener('mouseup', () => {
@@ -571,31 +639,6 @@ document.addEventListener('mouseup', () => {
   stopAllResizing()
 })
 
-// ── Resize handle de la terminal ─────────────────────────────────────────────────
-const resizeTerminal = document.getElementById('resize-terminal')
-let resizingTerminal = false, startYTerminal = 0, startHTerminal = 0
-
-resizeTerminal.addEventListener('mousedown', (e) => {
-  resizingTerminal = true
-  startYTerminal   = e.clientY
-  startHTerminal   = document.getElementById('terminal').offsetHeight
-  document.body.style.cursor    = 'ns-resize'
-  document.body.style.userSelect = 'none'
-  e.preventDefault()
-})
-
-document.addEventListener('mousemove', (e) => {
-  if (!resizingTerminal) return
-  const newH = Math.max(120, Math.min(400, startHTerminal + (startYTerminal - e.clientY)))
-  document.getElementById('terminal').style.height = newH + 'px'
-  state.terminalHeight = newH
-})
-
-document.addEventListener('mouseup', () => {
-  if (!resizingTerminal) return
-  stopAllResizing()
-})
-
 window.addEventListener('resize', () => {
   applyResponsivePanelSizing()
 })
@@ -603,7 +646,7 @@ window.addEventListener('resize', () => {
 // Si se pierde el foco de la ventana o cambia visibilidad durante un resize,
 // el mouseup puede no dispararse y dejar el UI en un estado roto.
 window.addEventListener('blur', () => {
-  if (resizingSidebar || resizingAI || resizingTerminal) stopAllResizing()
+  if (resizingSidebar || resizingAI) stopAllResizing()
   else resetGlobalInteractionState()
 })
 

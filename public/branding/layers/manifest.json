@@ -1,0 +1,71 @@
+{
+  "source": "../nvcode-source.png",
+  "sourceSha256": "0606d1a7987a367563da0189e7e9e6f7e6e71177dfa02821fe48bb99a76e15ea",
+  "width": 1254,
+  "height": 1254,
+  "composition": "Source RGB partition: opaque ambient bodies plus independent additive first rim, second rim, atmosphere and authentic junction.",
+  "blend": {
+    "bodies": "source-over",
+    "rim-first": "lighter",
+    "rim-second": "lighter",
+    "atmosphere": "lighter",
+    "junction": "lighter"
+  },
+  "sourceReconstruction": {
+    "lightIntensity": 1,
+    "background": "#000000",
+    "maxRgbError": 2,
+    "excluded": "Exterior background noise with all RGB channels <= 2 only."
+  },
+  "junction": {
+    "x": 676.6947929153596,
+    "y": 554.2375180970001
+  },
+  "files": {
+    "bodies": {
+      "file": "bodies.png",
+      "sha256": "1ef0cbde7b5c3b6ba2e030dcb3aa35c7b78e41fcff81cb45b3d02e15058180c6",
+      "bytes": 245546,
+      "pixels": 383027,
+      "red": 75257,
+      "green": 873340,
+      "blue": 4093151
+    },
+    "rim-first": {
+      "file": "rim-first.png",
+      "sha256": "2cfb4b7f953a16d467ef9edf5c50c9a49941330e33e9368cb8eb31bf187414e9",
+      "bytes": 96334,
+      "pixels": 51424,
+      "red": 704090,
+      "green": 1504248,
+      "blue": 2780230
+    },
+    "rim-second": {
+      "file": "rim-second.png",
+      "sha256": "4db1472923f6a22023b68897790b26e5e0f0d7246cd258cb119e1f80bc89cac3",
+      "bytes": 113497,
+      "pixels": 57353,
+      "red": 815984,
+      "green": 1725937,
+      "blue": 2885982
+    },
+    "atmosphere": {
+      "file": "atmosphere.png",
+      "sha256": "7dab7038b79a77f3e3f264ad580b04d67be286841d34cde3755798398debce86",
+      "bytes": 423172,
+      "pixels": 314730,
+      "red": 938285,
+      "green": 5643644,
+      "blue": 14598934
+    },
+    "junction": {
+      "file": "junction.png",
+      "sha256": "9415d733df005daea738bb4266835b34319f6eec44559190f949b3ddc3e1ad1d",
+      "bytes": 46734,
+      "pixels": 15978,
+      "red": 872842,
+      "green": 1091554,
+      "blue": 1158476
+    }
+  }
+}

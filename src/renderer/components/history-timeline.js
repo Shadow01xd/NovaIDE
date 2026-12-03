@@ -1,6 +1,7 @@
 // src/renderer/components/history-timeline.js
 import { historyManager } from '../utils/history-manager.js'
 import { icon } from '../utils/icons.js'
+import { setSurfaceVisible } from '../utils/surface-motion.js'
 
 export function createHistoryTimeline(container, state) {
   let isOpen = false
@@ -26,8 +27,8 @@ export function createHistoryTimeline(container, state) {
   
   function toggle(force) {
     isOpen = force !== undefined ? force : !isOpen
-    timelineEl.style.display = isOpen ? 'flex' : 'none'
     if (isOpen) render()
+    return setSurfaceVisible(timelineEl, isOpen, { display: 'flex' })
   }
   
   function render() {

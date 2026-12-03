@@ -1,0 +1,23 @@
+/* A finite reveal shows what is proposed; acceptance returns it to normal ink. */
+#editor .monaco-editor .ghost-text-decoration {
+  color: var(--text-secondary) !important;
+  background-color: transparent !important;
+  font-style: normal;
+  animation: nv-ghost-reveal 180ms cubic-bezier(.16, 1, .3, 1);
+}
+#editor .monaco-editor .nv-ghost-accepted {
+  border-radius: 2px;
+  animation: nv-ghost-accept 240ms cubic-bezier(.16, 1, .3, 1);
+}
+@keyframes nv-ghost-reveal {
+  from { opacity: .3; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0); }
+}
+@keyframes nv-ghost-accept {
+  from { background-color: var(--accent-soft); opacity: .7; }
+  to { background-color: transparent; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #editor .monaco-editor .ghost-text-decoration,
+  #editor .monaco-editor .nv-ghost-accepted { animation: none !important; }
+}

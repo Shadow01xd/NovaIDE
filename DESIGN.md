@@ -104,6 +104,7 @@ typography:
     fontSize: "13px"
     lineHeight: 1.4
 rounded:
+  inline-highlight: "2px"
   xs: "4px"
   sm: "6px"
   control: "7px"
@@ -179,7 +180,7 @@ components:
 
 NVCode uses smoked slate glass around a steady code surface. Thin illuminated edges, low saturation layers, and a restrained ice blue accent give the desktop IDE the precision of an optical instrument. The reading plane stays calm while surrounding controls remain distinguishable at working density.
 
-The material supports long editing sessions: system typography for controls, monospace for code and terminal output, compact navigation, and clear keyboard focus. The same geometry carries through dark, light, high contrast, and extension themes. The Windows title bar and Electron application menus retain their native appearance and behavior.
+The material supports long editing sessions: system typography for controls, monospace for code and terminal output, compact navigation, and clear keyboard focus. The same geometry carries through dark, light, high contrast, and extension themes. The main window uses one integrated renderer header in place of the native title and menu rows; native shortcuts and window behavior remain connected through scoped Electron commands.
 
 **Key Characteristics:**
 
@@ -261,7 +262,9 @@ Depth comes from tonal layering, fine borders, a faint inset reflection, and sel
 
 **The Quiet Depth Rule.** Use material and boundaries for persistent panels; reserve the large shadow for temporary overlays.
 
-State changes use short color and border transitions, chiefly (150ms) ease out, with (160ms) rail transitions. The stylesheet also exposes a normal transition of (180ms) ease out. New states should follow this restrained timing. Reduced motion reduces animation and transition duration to (.01ms), limits animations to one iteration, and restores automatic scrolling. Reduced transparency solidifies panel backgrounds and removes the principal panel blur. High contrast removes glass reflections, uses solid backgrounds and explicit boundaries, and disables peripheral backdrop blur.
+State changes use (120ms) control feedback, (170–180ms) view/message reveals, and (220ms) panel arrivals, with `cubic-bezier(.16, 1, .3, 1)` deceleration. The shared motion controller observes specific UI roots and schedules finite animations; it never watches Monaco's changing subtree or runs a permanent animation loop. Streaming responses and interactive resizing batch work with `requestAnimationFrame`, following the display cadence without a fixed 30/60 FPS timer. Reduced motion removes spatial arrivals, ghost text animation and button scaling; existing color/focus feedback remains available. Reduced transparency solidifies panel backgrounds and removes the principal panel blur. High contrast removes glass reflections, uses solid backgrounds and explicit boundaries, and disables peripheral backdrop blur.
+
+Visibility changes use the shared `surface-motion.js` lifecycle: (220ms) entry, (150ms) exit, then layout removal. Closing makes controls inert immediately; reopening cancels the outgoing transition and its delayed cleanup. Transforms respect existing centering and responsive positioning. Internal views sequence their exits and entries without competing flex panes. Menus, dialogs, context chips, tabs, terminal instances and extension views retain their content until the exit finishes. Reduced motion and hidden documents commit visibility immediately. The ghost typing animation is independent of these visibility transitions.
 
 ## Shapes
 
@@ -301,9 +304,27 @@ Persistent panel shells use the panel radius, glass border, and inset reflection
 
 Monaco uses the matching built-in theme or the chosen extension theme. Preserve its dedicated syntax, selection, cursor, line number, and diagnostic colors. The terminal takes background, foreground, cursor, and selection from the active CSS tokens. Its ANSI palette switches to darker readable inks when the active color scheme is light, including light extension themes; the dark ANSI palette uses brighter colors. Theme changes update existing terminal instances. Keep terminal output opaque and retain the explicit terminal typography.
 
-### Refracted Monogram
+### Integrated window header
 
-The welcome identity mark uses an offset broad translucent N behind a finer accent stroke. Keep the SVG geometry and restrained inset highlight consistent with the compact toolbar mark. The signature is static; focus and hover belong to working controls.
+The single (46px) workbench header contains the official mark and NVCode, Archivo / Editar / Ver, project control, panel toggles, and custom minimize / maximize or restore / close buttons. The native Windows title and application menu strips must not appear, including on Alt. Blank header regions drag the frameless, resizable native window; interactive controls and popup menus are explicitly excluded from drag regions.
+
+Menus use the same semantic glass surfaces and text tokens as the workbench, with short entry/exit animations, Spanish labels, shortcut hints, keyboard navigation and focus restoration before editing commands. Window controls use quiet (30px) targets and standard thin line icons; only close turns semantic red on hover. State updates reflect maximize, restore, fullscreen and focus. Keep these controls readable in light, dark and high contrast themes and accessible by keyboard.
+
+### Ghost text and terminal controls
+
+Ghost text uses a finite (180ms) reveal and a (240ms) accepted-text highlight. These effects never edit the model or delay typing; Monaco owns acceptance, partial acceptance, and undo. HTML prose keeps ordinary text suggestions separate from markup snippets and the suggestion toolbar appears on hover. The agent has two views, Agente and Historial, with one shared conversation workflow.
+
+The terminal retains a (10px) separator when its UI is mounted. Its drag, arrow-key and explicit reduce/grow controls adjust height within the available workbench; maximize/restore preserves the normal height. The editor reappears when a maximized terminal is hidden. Keep fit/layout work coalesced per display frame.
+
+### Planetary identity and startup
+
+The official mark is the supplied image of two dark planets meeting at a blue illuminated rim. Preserve the original composition and RGB pixels. `public/branding/nvcode-source.png` is the unchanged source; `nvcode-mark.png` derives only its alpha from the measured silhouettes and original light. Use this transparent mark in the toolbar, welcome screen, favicon and application icons. Never substitute a monogram or redraw it.
+
+Startup occupies the renderer of the same Electron window on pure black. A real Canvas renderer composes fixed ambient planet silhouettes, each source-derived blue rim, atmosphere, and the authentic white-blue junction independently. Additive light intensity changes without changing body opacity or geometry. The reflected canvas copies the same rendered frame, then receives vertical inversion, compression, blur and a fading glass mask.
+
+The authored five-second sequence starts with all illumination off: (0ms) off, (1250ms) on, (2500ms) off, (3750ms) on, (5000ms) on. Cosine interpolation controls each light layer; only atmospheric light expands slightly. Keep the final lit state for entry. If initialization needs longer, continue (2500ms) breathing loops from the lit state and settle fully illuminated before revealing. The minimum counts visible composited frames after texture decoding and the initial appearance, excluding hidden windows and long unrendered gaps. Internal IDE initialization runs concurrently. Optional AI discovery, extension contributions, highlighting and terminal resources do not gate editor readiness.
+
+After both visual presentation and essential readiness, stabilize lighting while the workbench stays hidden. The same composited canvas then travels to the measured toolbar slot in (1000ms), preserving aspect ratio. Black and reflection dissolve during the flight. Flatten that same canvas once to a small static backing store in the toolbar. Resize retargets from the current rendered position and animation time; hiding the window pauses the flight. Reduced motion removes atmospheric expansion while preserving the explicitly requested breathing and shared-element journey. Startup bitmaps, frame callbacks, timers, observers and listeners are released on completion, failure or disposal. Essential loading failure stops motion and presents a retry action.
 
 ## Do's and Don'ts
 
@@ -314,12 +335,12 @@ The welcome identity mark uses an offset broad translucent N behind a finer acce
 - **Do** preserve visible keyboard focus, readable alternate themes, and reduced motion and transparency behavior.
 - **Do** use shared outline SVG icons with accessible names on their containing controls.
 - **Do** let long content wrap, truncate, or scroll within the panel instead of imposing a fixed result row height.
-- **Do** retain native Electron menus and window controls alongside the renderer workbench.
+- **Do** retain native Electron shortcuts and window behavior behind the integrated header controls.
 
 ### Don't:
 
 - **Don't** introduce a competing hardcoded interface palette in a component.
-- **Don't** spread the identity monogram's shadow and refraction to ordinary rows or controls.
+- **Don't** spread the startup reflection and light effects to ordinary rows or controls.
 - **Don't** add perpetual decorative motion or hover movement to the working surfaces.
 - **Don't** use accent or semantic colors to imply project state, diagnostics, connectivity, or outcomes that the application has not reported.
 - **Don't** replace compact control typography with display styling or use monospace for ordinary operating controls.

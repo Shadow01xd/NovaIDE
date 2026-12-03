@@ -1,0 +1,58 @@
+:root {
+  --motion-feedback: 120ms;
+  --motion-view: 180ms;
+  --motion-panel: 220ms;
+  --motion-ease: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* Lifecycle animations own visibility; CSS must not add a second entrance. */
+[data-surface-state] { animation: none !important; }
+.preview-url-popup[data-surface-state] { opacity: 1; transform: translateX(-50%); transition: none !important; }
+.fm-toast[data-surface-state] { opacity: 1; transform: translateX(-50%); transition: none !important; }
+.theme-selector-dropdown[data-surface-state] { opacity: 1; visibility: visible; transform: none; transition: none; }
+@media (max-width: 768px) {
+  .theme-selector-dropdown[data-surface-state] { transform: translate(-50%, -50%); }
+}
+
+/* Native compositor animations follow the display cadence; no fixed-FPS timer. */
+:where(.workbench-toolbar,.ide-sidebar,.ide-ai,.ide-terminal,.ide-statusbar,.ide-welcome,.fm-modal,.context-menu,.preview-url-popup,.theme-selector-popup) button {
+  transition: color var(--motion-feedback) ease-out,
+    background-color var(--motion-feedback) ease-out,
+    border-color var(--motion-feedback) ease-out,
+    opacity var(--motion-feedback) ease-out,
+    transform var(--motion-feedback) var(--motion-ease);
+}
+.sidebar-icon-btn:active, .term-icon-btn:active, .workbench-layout button:active { transform: scale(.92); }
+.welcome-btn:active, .fm-dialog-btn:active:not(:disabled), .ai-btn-send:active { transform: scale(.98); }
+.tab, .fm-tree-item, .category-btn, .ai-tab, .ai-mode-btn {
+  transition: background-color var(--motion-feedback) ease-out, color var(--motion-feedback) ease-out, border-color var(--motion-feedback) ease-out;
+}
+.fm-tree-item .fm-arrow { transition: transform var(--motion-view) var(--motion-ease); }
+.fm-modal, .fm-modal-overlay, .history-timeline, .fm-context-menu { animation: none; }
+.ai-textarea, .search-input, .fm-modal-input, .fm-edit-input {
+  transition: border-color var(--motion-feedback) ease-out, background-color var(--motion-feedback) ease-out;
+}
+.ai-floating-input:focus-within { transition: border-color var(--motion-feedback) ease-out; }
+.ai-context-chip { animation: context-attach var(--motion-view) var(--motion-ease); }
+.ai-settings-popover:popover-open, .ai-context-menu:popover-open { animation: context-attach var(--motion-view) var(--motion-ease); }
+@keyframes context-attach {
+  from { opacity: .4; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.ide-ai .ai-btn-send:hover:not(:disabled) { filter: none; background: var(--accent-hover); }
+.ide-ai .ai-btn-stop { transition: background-color var(--motion-feedback) ease-out, transform var(--motion-feedback) var(--motion-ease); }
+.ide-ai .ai-input-actions { position: relative; min-height: 28px; padding-right: 36px; }
+.ide-ai .ai-input-actions .ai-btn-send,
+.ide-ai .ai-input-actions .ai-btn-stop { position: absolute; right: 0; bottom: 0; }
+.extension-store .extension-skeleton-row { animation: skeleton-feedback 1.4s ease-in-out 3; }
+@keyframes skeleton-feedback { 50% { opacity: .55; } }
+
+/* Offscreen/background work has no cosmetic animation budget. */
+html[data-app-hidden='true'] .extension-skeleton-row,
+html[data-app-hidden='true'] .ai-status-dot { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-icon-btn:active, .term-icon-btn:active, .workbench-layout button:active,
+  .welcome-btn:active, .fm-dialog-btn:active:not(:disabled), .ai-btn-send:active { transform: none; }
+  .ai-context-chip, .ai-settings-popover:popover-open, .ai-context-menu:popover-open,
+  .extension-store .extension-skeleton-row { animation: none; }
+}

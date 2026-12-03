@@ -1,5 +1,6 @@
 // src/renderer/components/tabs.js
 import { fileIcon } from '../utils/icons.js'
+import { setSurfaceVisible, removeSurface } from '../utils/surface-motion.js'
 
 function getBaseName(filePath) {
   return filePath?.replace(/\\/g, '/').split('/').pop() || 'Sin título'
@@ -9,9 +10,21 @@ export function createTabs(container, state) {
   container.setAttribute('role', 'tablist')
   container.setAttribute('aria-label', 'Archivos abiertos')
   function render() {
-    container.innerHTML = ''
+    const existing = new Map([...container.querySelectorAll('.tab')].map(el => [el.dataset.path, el]))
+    container.querySelector('.tabs-empty')?.remove()
     state.openTabs.forEach(tab => {
+      const previous = existing.get(tab.path)
+      if (previous && previous._tabData === tab) {
+        existing.delete(tab.path)
+        previous.className = `tab${tab.path === state.currentFile ? ' active' : ''}${tab.saved ? '' : ' dirty'}`
+        previous.setAttribute('aria-selected', String(tab.path === state.currentFile))
+        previous.setAttribute('aria-label', `${getBaseName(tab.path)}${tab.saved ? '' : ', sin guardar'}`)
+        previous.tabIndex = tab.path === state.currentFile ? 0 : -1
+        setSurfaceVisible(previous, true, { display: 'flex', distance: 5 })
+        return
+      }
       const el = document.createElement('div')
+      el._tabData = tab
       el.className = `tab${tab.path === state.currentFile ? ' active' : ''}${tab.saved ? '' : ' dirty'}`
       el.dataset.path = tab.path
       el.setAttribute('role', 'tab')
@@ -78,10 +91,17 @@ export function createTabs(container, state) {
 
       // Ctrl+W para cerrar tab activo
       container.appendChild(el)
+      setSurfaceVisible(el, true, { display: 'flex', distance: 5 })
     })
 
+    for (const old of existing.values()) removeSurface(old, { distance: 5 })
+
     if (state.openTabs.length === 0) {
-      container.innerHTML = '<div class="tabs-empty"><span>Inicio</span></div>'
+      const empty = document.createElement('div')
+      empty.className = 'tabs-empty'
+      empty.textContent = 'Inicio'
+      container.appendChild(empty)
+      setSurfaceVisible(empty, true, { display: 'flex', distance: 5 })
     }
   }
 

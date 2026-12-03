@@ -189,7 +189,7 @@
    ======================================== */
 
 /* Transiciones suaves para cambios de tema */
-* {
+:where(button, input, textarea, select, a, .tab, .fm-tree-item, .sidebar-icon-btn, .ai-mode-btn, .ai-tab) {
   transition: background-color var(--transition-normal),
               color var(--transition-normal),
               border-color var(--transition-normal);

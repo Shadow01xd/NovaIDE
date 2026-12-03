@@ -12,6 +12,7 @@ const CATEGORIES = [
 ];
 
 import { icon } from '../utils/icons.js';
+import { transitionSurfaceGroup } from '../utils/surface-motion.js';
 
 export class ExtensionsPanel {
   constructor(container, state = {}) {
@@ -349,22 +350,16 @@ export class ExtensionsPanel {
 
   setLoading(isLoading) {
     this.loading = isLoading;
-    if (this.elements.loadingSkeleton) this.elements.loadingSkeleton.style.display = isLoading ? 'block' : 'none';
-    if (this.elements.extensionsGrid) this.elements.extensionsGrid.style.display = isLoading ? 'none' : 'grid';
-    if (this.elements.emptyState) this.elements.emptyState.style.display = 'none';
+    this.transitionResults(isLoading ? this.elements.loadingSkeleton : this.elements.extensionsGrid);
     if (!isLoading) {
-        if (this.elements.listView) this.elements.listView.style.display = 'flex';
-        if (this.elements.detailView) this.elements.detailView.style.display = 'none';
+        transitionSurfaceGroup(this, [this.elements.listView, this.elements.detailView], [this.elements.listView], { display: 'flex' });
     }
   }
 
   showEmpty(query) {
     this.loading = false;
-    this.elements.listView.style.display = 'flex';
-    this.elements.detailView.style.display = 'none';
-    if (this.elements.extensionsGrid) this.elements.extensionsGrid.style.display = 'none';
-    if (this.elements.loadingSkeleton) this.elements.loadingSkeleton.style.display = 'none';
-    if (this.elements.emptyState) this.elements.emptyState.style.display = 'flex';
+    transitionSurfaceGroup(this, [this.elements.listView, this.elements.detailView], [this.elements.listView], { display: 'flex' });
+    this.transitionResults(this.elements.emptyState);
     this.elements.emptyState.dataset.mode = 'empty';
     const installed = this.currentCategory === 'installed';
     this.elements.emptyTitle.textContent = installed ? 'Sin extensiones instaladas' : 'Sin resultados';
@@ -381,6 +376,13 @@ export class ExtensionsPanel {
     this.elements.emptyReset.textContent = 'Reintentar';
   }
 
+  transitionResults(target) {
+    const { listView, extensionsGrid, loadingSkeleton, emptyState } = this.elements;
+    return transitionSurfaceGroup(listView, [extensionsGrid, loadingSkeleton, emptyState].filter(Boolean), target ? [target] : [], {
+      displayFor: element => element === extensionsGrid ? 'grid' : element === emptyState ? 'flex' : 'block',
+    });
+  }
+
   renderExtensions(extensions) {
     this.extensions = extensions;
     if (this.elements.extensionsGrid) {
@@ -389,7 +391,7 @@ export class ExtensionsPanel {
           const card = this.createExtensionCard(extension);
           this.elements.extensionsGrid.appendChild(card);
         });
-        this.elements.extensionsGrid.style.display = 'grid';
+        this.transitionResults(this.elements.extensionsGrid);
     }
     this.updateExtensionCount(extensions.length);
   }
@@ -529,13 +531,11 @@ export class ExtensionsPanel {
       this.toggleInstall(extension, installBtn);
     });
     
-    this.elements.listView.style.display = 'none';
-    this.elements.detailView.style.display = 'flex';
+    transitionSurfaceGroup(this, [this.elements.listView, this.elements.detailView], [this.elements.detailView], { display: 'flex' });
   }
 
   hideDetail() {
-    this.elements.listView.style.display = 'flex';
-    this.elements.detailView.style.display = 'none';
+    transitionSurfaceGroup(this, [this.elements.listView, this.elements.detailView], [this.elements.listView], { display: 'flex' });
     this.selectedExtension = null;
   }
 

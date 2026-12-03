@@ -1,4 +1,5 @@
 import { icon } from '../utils/icons.js'
+import { setSurfaceVisible } from '../utils/surface-motion.js'
 
 export class ThemeSelector {
   constructor(themeManager, container) {
@@ -219,6 +220,7 @@ export class ThemeSelector {
     
     this.isOpen = true
     this.selectorElement.classList.add('theme-selector--open')
+    setSurfaceVisible(this.dropdownElement, true, { display: 'block' })
     this.triggerElement.setAttribute('aria-expanded', 'true')
     
     const activeOption = this.selectorElement.querySelector('.theme-option--active')
@@ -236,7 +238,9 @@ export class ThemeSelector {
     if (!this.isOpen) return
     
     this.isOpen = false
-    this.selectorElement.classList.remove('theme-selector--open')
+    setSurfaceVisible(this.dropdownElement, false, { display: 'block' }).then(completed => {
+      if (completed && !this.isOpen) this.selectorElement.classList.remove('theme-selector--open')
+    })
     this.triggerElement.setAttribute('aria-expanded', 'false')
   }
 

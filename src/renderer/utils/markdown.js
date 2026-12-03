@@ -46,7 +46,9 @@ export function renderMarkdown(text, streaming = false) {
       // It's a code block
       return part.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
         const cleanCode = code.trim();
-        const highlighted = (window.hljs)
+        // Syntax detection is expensive on growing code blocks. Stream escaped
+        // text at the display cadence, then highlight the completed block once.
+        const highlighted = (!streaming && window.hljs)
           ? window.hljs.highlightAuto(cleanCode, lang ? [lang] : undefined).value
           : escapeHtml(cleanCode);
 

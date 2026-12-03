@@ -1,5 +1,6 @@
 // src/renderer/components/PreviewUrlPopup.js
 import { icon } from '../utils/icons.js'
+import { setSurfaceVisible, removeSurface } from '../utils/surface-motion.js'
 
 export class PreviewUrlPopup {
   constructor(state) {
@@ -30,15 +31,14 @@ export class PreviewUrlPopup {
     this.onUrlSubmit = callback
     if (this.isOpen) return
 
-    this.render()
+    if (!this.container?.isConnected) this.render()
     document.body.appendChild(this.container)
     
     this.isOpen = true
     
-    // Animación de entrada
-    requestAnimationFrame(() => {
-      this.container.style.opacity = '1'
-      this.container.style.transform = 'translate(-50%, 0)'
+    const container = this.container
+    setSurfaceVisible(container, true, { display: 'flex' }).then(completed => {
+      if (!completed || !this.isOpen || this.container !== container) return
       this.input?.focus()
       if (this.state.liveServerUrl) {
           this.input.value = this.state.liveServerUrl
@@ -50,15 +50,11 @@ export class PreviewUrlPopup {
   close() {
     if (!this.isOpen) return
 
-    this.container.style.opacity = '0'
-    this.container.style.transform = 'translate(-50%, -20px)'
-    
-    setTimeout(() => {
-      if (this.container && this.container.parentNode) {
-        this.container.parentNode.removeChild(this.container)
-      }
-      this.isOpen = false
-    }, 200)
+    this.isOpen = false
+    const container = this.container
+    return removeSurface(container).then(completed => {
+      if (completed && this.container === container) { this.container = null; this.input = null }
+    })
   }
 
   render() {

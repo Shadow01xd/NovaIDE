@@ -1,6 +1,7 @@
 // src/renderer/components/file-manager.js
 import { iconThemeManager } from './IconThemeManager.js';
 import { icon, fileIcon } from '../utils/icons.js'
+import { setSurfaceVisible, removeSurface } from '../utils/surface-motion.js'
 /**
  * FileManager - Administrador de archivos mejorado para MyIDE
  * Creado con Vanilla JS, sin dependencias externas de UI
@@ -367,6 +368,7 @@ export class FileManager {
    * Alterna el estado expandido de una carpeta
    */
   async toggleFolder(item, itemEl) {
+    const generation = item._motionGeneration = (item._motionGeneration || 0) + 1
     const isExpanded = item.expanded
     
     if (isExpanded) {
@@ -382,7 +384,8 @@ export class FileManager {
       itemEl.setAttribute('aria-expanded', 'false')
       
       // Remover hijos
-      itemEl.nextElementSibling?.remove()
+      const children = itemEl.nextElementSibling
+      if (children?.classList.contains('fm-children')) removeSurface(children, { axis: 'y', direction: -1 })
     } else {
       // Expandir
       item.expanded = true
@@ -397,7 +400,13 @@ export class FileManager {
       
       // Cargar y renderizar hijos
       try {
+        const existing = itemEl.nextElementSibling
+        if (existing?.classList.contains('fm-children')) {
+          setSurfaceVisible(existing, true, { display: 'block', direction: -1 })
+          return
+        }
         const children = await window.api.readDirSub(item.path)
+        if (!item.expanded || item._motionGeneration !== generation || !itemEl.isConnected) return
         item.children = this.buildFileTree(children)
         
         const childrenEl = document.createElement('div')
@@ -408,6 +417,7 @@ export class FileManager {
         })
         
         itemEl.insertAdjacentElement('afterend', childrenEl)
+        setSurfaceVisible(childrenEl, true, { display: 'block', direction: -1 })
       } catch (error) {
         console.error('Error al cargar carpeta:', error)
       }
@@ -535,6 +545,7 @@ export class FileManager {
     
     // Ajustar posición si sale de la pantalla
     this.adjustMenuPosition(menu)
+    setSurfaceVisible(menu, true, { display: 'block' })
   }
   
   /**
@@ -609,7 +620,7 @@ export class FileManager {
    */
   closeContextMenu() {
     if (this.contextMenu) {
-      this.contextMenu.remove()
+      removeSurface(this.contextMenu)
       this.contextMenu = null
     }
   }
@@ -926,9 +937,10 @@ export class FileManager {
       const finish = (value) => {
         if (settled) return
         settled = true
-        modal.remove()
-        if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
-        resolve(value)
+        removeSurface(modal, { direction: -1 }).then(() => {
+          if (!document.querySelector('.fm-modal-overlay') && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+          resolve(value)
+        })
       }
       const updateValidity = () => { confirmBtn.disabled = !input.value.trim() }
       updateValidity()
@@ -962,6 +974,7 @@ export class FileManager {
       })
 
       document.body.appendChild(modal)
+      setSurfaceVisible(modal, true, { display: 'flex', direction: -1 })
       input.focus()
       input.select()
     })
@@ -977,13 +990,11 @@ export class FileManager {
     
     document.body.appendChild(toast)
     
-    // Animación de entrada
-    setTimeout(() => toast.classList.add('fm-toast-show'), 10)
+    setSurfaceVisible(toast, true, { display: 'block', direction: 1 })
     
     // Remover después de 3 segundos
     setTimeout(() => {
-      toast.classList.remove('fm-toast-show')
-      setTimeout(() => toast.remove(), 300)
+      removeSurface(toast)
     }, 3000)
   }
   

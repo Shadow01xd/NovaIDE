@@ -1,6 +1,6 @@
 import { registerAllLanguages } from './language-extensions.js'
 import { historyManager } from '../utils/history-manager.js'
-import { SnippetManager } from './SnippetManager.js'
+import { createGhostTextController, canOfferHtmlAbbreviation } from './ghost-text.js'
 
 const LANG_MAP = {
   // Lenguajes Web - Monaco nativos
@@ -1457,6 +1457,10 @@ export function registerLanguageSpecificSnippets(monaco) {
   Object.entries(snippetProviders).forEach(([lang, snippets]) => {
     monaco.languages.registerCompletionItemProvider(lang, {
       provideCompletionItems: (model, position) => {
+        if (lang === 'html') {
+          const prefix = model.getValueInRange({ startLineNumber: Math.max(1, position.lineNumber - 70), startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column })
+          if (!canOfferHtmlAbbreviation(prefix)) return { suggestions: [] }
+        }
         const word = model.getWordUntilPosition(position)
         const range = {
           startLineNumber: position.lineNumber,
@@ -1491,8 +1495,6 @@ export async function createEditor(container, state, themeMgr = null) {
   if (!monaco) throw new Error('Monaco no cargado')
   state.monacoRef = monaco
   
-  const snippetManager = new SnippetManager(monaco);
-  await snippetManager.init();
   // Guardar referencia al ThemeManager
   themeManager = themeMgr
 
@@ -1529,9 +1531,8 @@ export async function createEditor(container, state, themeMgr = null) {
     bracketPairColorization: { enabled: true },
     guides: { bracketPairs: true, indentation: true },
     suggest: {
-      showStatusBar: true,
-      preview: true,
-      previewMode: 'subwordSmart',
+      showStatusBar: false,
+      preview: false,
       insertMode: 'replace',
     },
     quickSuggestions: { other: true, comments: true, strings: true },
@@ -1540,11 +1541,12 @@ export async function createEditor(container, state, themeMgr = null) {
     formatOnType: false,
     renderWhitespace: 'selection',
     occurrencesHighlight: 'multiFile',
-    inlineSuggest: { 
+    inlineSuggest: {
       enabled: true,
-      showToolbar: 'always',
-      keepOnBlur: true,
-      showOnHover: true
+      mode: 'prefix',
+      showToolbar: 'onHover',
+      suppressSuggestions: true,
+      keepOnBlur: false
     },
     'semanticHighlighting.enabled': true,
     padding: { top: 12, bottom: 12 },
@@ -1577,8 +1579,8 @@ export async function createEditor(container, state, themeMgr = null) {
       invisibleCharacters: true 
     },
     unboundLinkTargets: true,
-    wordBasedSuggestions: true,
-    wordBasedSuggestionsOnlyLanguages: true,
+    wordBasedSuggestions: 'matchingDocuments',
+    wordBasedSuggestionsOnlySameLanguage: true,
     suggestSelection: 'first'
   })
 
@@ -1864,42 +1866,12 @@ export async function createEditor(container, state, themeMgr = null) {
     })
   }
 
-  // ── Configurar colores para Ghost Text ─────────────────────────────────────
-  // Asegurar que el ghost text sea visible
-  monaco.editor.defineTheme('ghost-text-theme', {
-    base: initialTheme === 'vs-dark' ? 'vs-dark' : 'vs',
-    inherit: true,
-    rules: [],
-    colors: {
-      'editor.inlineSuggest.foreground': '#888888',
-      'editor.inlineSuggest.background': '#2d2d30',
-      'editorGhostText.foreground': '#888888',
-      'editorGhostText.background': '#2d2d30',
-    }
-  })
-  
-  // Aplicar el tema si es dark
-  if (initialTheme === 'vs-dark') {
-    monaco.editor.setTheme('ghost-text-theme')
-  }
-
-  // ── Proveedor de autocompletado con IA ────────────────────────────────
-  registerInlineGhostProvidersV2(monaco, state)
+  // One cancellable provider owns inline completions across all languages.
+  state.inlineCompletionController = createGhostTextController(monaco, editor, state)
   registerHtmlSnippetCompletions(monaco)
-  
+
   // ── Configurar soporte completo para lenguajes ─────────────────────────────
   registerLanguageSpecificSnippets(monaco)
-
-  // ── Comandos de prueba para Ghost Text ────────────────────────────────────
-  // Trigger manual con Ctrl+Shift+I para debug
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyI, () => {
-    console.log('[DEBUG] Manual ghost text trigger')
-    editor.trigger('keyboard', 'editor.action.inlineSuggest.trigger', {})
-  })
-
-  // Autocompletado automático como Cursor/Windsurf - MÁS AGRESIVO
-  let triggerTimer = null
-  let currentRequest = null
 
   editor.onDidChangeModelContent((e) => {
     if (state.currentFile) {
@@ -1939,44 +1911,6 @@ export async function createEditor(container, state, themeMgr = null) {
       }, 2000)
     }
 
-    console.log('[editor] Content changed:', e.changes.length, 'changes')
-    
-    // Autocompletado automático como Cursor/Windsurf
-    const isTypingForGhost = e.changes?.some(ch => 
-      ch.text && ch.rangeLength === 0 && ch.text.length <= 20
-    )
-
-    if (!isTypingForGhost) return
-
-    // Cancelar petición anterior si existe
-    if (currentRequest) {
-      currentRequest.cancelled = true
-      currentRequest = null
-    }
-
-    clearTimeout(triggerTimer)
-    triggerTimer = setTimeout(() => {
-      console.log('[editor] Triggering inline completion...')
-      editor.trigger('keyboard', 'editor.action.inlineSuggest.trigger', {})
-    }, 200)
-  })
-
-  // Trigger manual con Ctrl+Espacio (opcional)
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => {
-    editor.trigger('keyboard', 'editor.action.inlineSuggest.trigger', {})
-  })
-
-  // Se activa con Ctrl+Space cuando hay contexto suficiente
-  monaco.languages.registerCompletionItemProvider('*', {
-    triggerCharacters: ['.', '(', ' '],
-    provideCompletionItems: async (model, position) => {
-      // Solo si hay suficiente contexto (evita spam de requests)
-      const lineContent = model.getLineContent(position.lineNumber)
-      if (lineContent.trim().length < 3) return { suggestions: [] }
-
-      // Completados estándar de Monaco ya están activos; esto añade IA inline
-      return { suggestions: [] }  // El inline suggest se maneja por separado
-    },
   })
 
   // ── Guardar ───────────────────────────────────────────────────────────
@@ -2037,30 +1971,6 @@ export async function createEditor(container, state, themeMgr = null) {
         range: model.getFullModelRange(),
         text: formatted
       }]
-    }
-  })
-
-  // Desactivado: interfería con Monaco al aceptar sugerencias, snippets e indentación con Tab.
-  editor.onKeyDown(async (e) => {
-    if (false && e.keyCode === monaco.KeyCode.Tab && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-      const position = editor.getPosition()
-      const model = editor.getModel()
-      if (!model) return
-
-      const lineContent = model.getLineContent(position.lineNumber)
-      if (lineContent.trim().length > 0) {
-        // Ejecutar formateo de la acción de Monaco (o nuestro formateador para la línea)
-        // Usamos un pequeño delay para dejar que Monaco procese el tab primero o lo hacemos antes
-        const { formatCode } = await import('../utils/formatter.js')
-        const formatted = await formatCode(lineContent, model.getLanguageId())
-        
-        if (formatted.trim() !== lineContent.trim()) {
-          editor.executeEdits('auto-format', [{
-            range: new monaco.Range(position.lineNumber, 1, position.lineNumber, lineContent.length + 1),
-            text: formatted
-          }])
-        }
-      }
     }
   })
 
@@ -2141,10 +2051,6 @@ export async function createEditor(container, state, themeMgr = null) {
 
     // Limpiar decoraciones IA al cambiar de archivo
     clearAIDecorations()
-
-    setTimeout(() => {
-      editor.trigger('keyboard', 'editor.action.inlineSuggest.trigger', {})
-    }, 100)
   })
 
   state.on('editorClear', () => {
@@ -2543,552 +2449,7 @@ function setupTypeScriptAndJSX(monaco) {
   console.log('✅ TypeScript/JavaScript con JSX configurado correctamente')
 }
 
-// ── INLINE COMPLETION PROVIDERS (Ghost Text IA) ────────────────────────────
-function registerInlineGhostProviders(monaco, state) {
-  console.log('[Ghost Text] Registering inline providers...')
-  const inlineLanguages = [
-    'plaintext', 'javascript', 'typescript', 'python', 'go', 'java', 'php',
-    'csharp', 'cpp', 'html', 'css', 'json', 'markdown',
-    'shell', 'sql', 'yaml', 'rust', 'javascriptreact', 'typescriptreact'
-  ]
-
-  let currentRequest = null
-  let debounceTimer = null
-  let lastKey = ''
-  let lastSuggestion = ''
-  let lastRejectKey = ''
-  let lastRejectAt = 0
-
-  function modelToFilePath(model) {
-    const uri = model?.uri
-    if (uri?.scheme === 'inmemory') {
-      return decodeURIComponent(uri.path || '').replace(/^\/+/, '').replace(/\//g, '\\')
-    }
-    return state.currentFile || ''
-  }
-
-  function getImmediateContext(model, position) {
-    const line = model.getLineContent(position.lineNumber)
-    return {
-      line,
-      beforeCursor: line.slice(0, position.column - 1),
-      afterCursor: line.slice(position.column - 1),
-    }
-  }
-
-  function shouldTriggerGhostText(model, context) {
-    const { beforeCursor, afterCursor } = context
-    if (!beforeCursor || !beforeCursor.trim()) return false
-
-    const language = model.getLanguageId()
-    const trimmed = beforeCursor.trim()
-    const prevChar = beforeCursor.slice(-1)
-    const nextChar = afterCursor.slice(0, 1)
-
-    if (/^[\]\)\}\>,;]$/.test(prevChar)) return false
-    if (trimmed.length < 2 && !/[.\(<{"'`[]/.test(prevChar)) return false
-    if (/^\s+$/.test(afterCursor)) return false
-    if (language === 'markdown' && /^#{1,6}\s*$/.test(trimmed)) return false
-    if (/^\s*(\/\/|#|\*)/.test(trimmed) && !/[=:(,'"`[{.]$/.test(prevChar)) return false
-    if (nextChar && /\w/.test(prevChar) && /\w/.test(nextChar)) return false
-
-    return true
-  }
-
-  function buildGhostKey(model, position) {
-    const totalText = model.getValue()
-    const offset = model.getOffsetAt(position)
-    const prefix = totalText.slice(Math.max(0, offset - 600), offset)
-    const suffix = totalText.slice(offset, Math.min(totalText.length, offset + 180))
-    return `${model.getLanguageId()}::${position.lineNumber}:${position.column}::${prefix}@@${suffix}`
-  }
-
-  function createInlineResult(insertText, position, detail) {
-    return {
-      items: [{
-        insertText,
-        range: new monaco.Range(
-          position.lineNumber,
-          position.column,
-          position.lineNumber,
-          position.column
-        ),
-        isInlineCompletion: true,
-        kind: monaco.languages.CompletionItemKind.Text,
-        detail
-      }],
-      dispose() {},
-    }
-  }
-
-  for (const lang of inlineLanguages) {
-    monaco.languages.registerInlineCompletionsProvider(lang, {
-      provideInlineCompletions: async (model, position, context, token) => {
-        try {
-          // Evitar peticiones duplicadas para la misma posición
-          if (lastPosition && 
-              lastPosition.lineNumber === position.lineNumber && 
-              lastPosition.column === position.column) {
-            if (lastSuggestion) {
-              return {
-                items: [{
-                  insertText: lastSuggestion,
-                  range: new monaco.Range(
-                    position.lineNumber,
-                    position.column,
-                    position.lineNumber,
-                    position.column
-                  ),
-                  command: {
-                    id: 'editor.action.inlineSuggest.commit',
-                    title: 'Accept'
-                  },
-                  isInlineCompletion: true,
-                  kind: monaco.languages.CompletionItemKind.Text,
-                  detail: 'AI Suggestion (cached)'
-                }],
-                dispose() {},
-              }
-            }
-          }
-
-          console.log('[Ghost Text] === AGGRESSIVE AI INLINE COMPLETION ===')
-          console.log('[Ghost Text] Language:', model.getLanguageId())
-          
-          const line = model.getLineContent(position.lineNumber)
-          const beforeCursor = line.slice(0, position.column - 1)
-          
-          console.log('[Ghost Text] Before cursor:', JSON.stringify(beforeCursor))
-
-          // CONDICIONES MÁS PERMISIVAS - Activar con casi cualquier typing
-          const shouldTrigger = 
-            beforeCursor.trim().length >= 1 && // Mínimo 1 caracter
-            !beforeCursor.includes('//') && // No en comentarios
-            !beforeCursor.includes('*') && // No en comentarios de bloque
-            !isInString(model, position) && // No en strings
-            !beforeCursor.match(/^[\s\t]*$/) // No solo whitespace
-
-          if (!shouldTrigger) {
-            console.log('[Ghost Text] Should not trigger, skipping')
-            return { items: [], dispose() {} }
-          }
-
-          // Cancelar petición anterior
-          if (currentRequest) {
-            currentRequest.cancelled = true
-            currentRequest = null
-          }
-
-          if (debounceTimer) {
-            clearTimeout(debounceTimer)
-          }
-
-          // Debounce más corto para mayor agresividad
-          return new Promise((resolve) => {
-            const debounceMs = model.getLanguageId() === 'html' ? 220 : 150
-            debounceTimer = setTimeout(async () => {
-              try {
-                if (token.isCancellationRequested) {
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                const totalText = model.getValue()
-                const offset = model.getOffsetAt(position)
-                const language = model.getLanguageId()
-
-                // Contexto ampliado para mejor IA
-                const contextSize = language === 'html' ? 6500 : 4000
-                const suffixLen = language === 'html' ? 1200 : 800
-                const prefix = totalText.slice(Math.max(0, offset - contextSize), offset)
-                const suffix = totalText.slice(offset, Math.min(totalText.length, offset + suffixLen))
-
-                const filePath = state.currentFile || ''
-
-                // Contexto extendido - más líneas
-                const currentLineNum = position.lineNumber
-                const startLine = Math.max(1, currentLineNum - 45)
-                const endLine = Math.min(model.getLineCount(), currentLineNum + 28)
-                
-                let extendedContext = ''
-                for (let i = startLine; i <= endLine; i++) {
-                  const lineContent = model.getLineContent(i)
-                  extendedContext += lineContent + '\n'
-                }
-
-                // Obtener API key
-                let apiKey = ''
-                const aiModel = state.aiModel || 'deepseek-chat'
-                if (aiModel.includes('deepseek')) {
-                  apiKey = localStorage.getItem('ide_deepseek_api_key') || ''
-                } else if (aiModel.includes('llama') || aiModel.includes('groq')) {
-                  apiKey = localStorage.getItem('ide_groq_api_key') || ''
-                }
-
-                if (!apiKey) {
-                  console.log('[Ghost Text] No API key, skipping')
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                // Crear objeto de petición
-                const requestObj = { cancelled: false }
-                currentRequest = requestObj
-
-                console.log('[Ghost Text] Calling AI with extended context...')
-
-                const structuralContext = buildStructuralContext(model, position, language)
-
-                const suggestion = await withTimeout(
-                  window.api.aiInlineComplete({
-                    model: aiModel,
-                    prefix,
-                    suffix,
-                    extendedContext,
-                    language,
-                    filePath,
-                    currentLine: currentLineNum,
-                    beforeCursor,
-                    structuralContext,
-                    apiKey,
-                  }),
-                  15000 // 15 segundos para respuestas largas de IA
-                )
-
-                // Verificar si la petición fue cancelada
-                if (requestObj.cancelled) {
-                  console.log('[Ghost Text] Request cancelled')
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                if (currentRequest === requestObj) {
-                  currentRequest = null
-                }
-
-                if (token.isCancellationRequested) {
-                  console.log('[Ghost Text] Token cancelled')
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                console.log('[Ghost Text] AI suggestion received:', suggestion?.substring(0, 150))
-
-                if (!suggestion || suggestion.trim().length === 0) {
-                  console.log('[Ghost Text] No suggestion, returning empty')
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                // Validación más permisiva
-                if (suggestion.length > 1000) {
-                  console.log('[Ghost Text] Suggestion too long, truncating')
-                  // Truncar en lugar de rechazar
-                  const truncated = suggestion.substring(0, 1000)
-                  lastPosition = { ...position }
-                  lastSuggestion = truncated
-                  
-                  resolve({
-                    items: [{
-                      insertText: truncated,
-                      range: new monaco.Range(
-                        position.lineNumber,
-                        position.column,
-                        position.lineNumber,
-                        position.column
-                      ),
-                      command: {
-                        id: 'editor.action.inlineSuggest.commit',
-                        title: 'Accept'
-                      },
-                      isInlineCompletion: true,
-                      kind: monaco.languages.CompletionItemKind.Text,
-                      detail: 'AI Suggestion (truncated)'
-                    }],
-                    dispose() {},
-                  })
-                  return
-                }
-
-                // Sanitización mejorada
-                const cleaned = sanitizeInlineCompletion(
-                  suggestion,
-                  beforeCursor,
-                  language,
-                  suffix,
-                  structuralContext
-                )
-                if (!cleaned || cleaned.trim().length === 0) {
-                  console.log('[Ghost Text] Sanitization returned empty')
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                // Guardar para caché
-                lastPosition = { ...position }
-                lastSuggestion = cleaned
-
-                console.log('[Ghost Text] Final suggestion:', cleaned.substring(0, 100))
-
-                resolve({
-                  items: [{
-                    insertText: cleaned,
-                    range: new monaco.Range(
-                      position.lineNumber,
-                      position.column,
-                      position.lineNumber,
-                      position.column
-                    ),
-                    command: {
-                      id: 'editor.action.inlineSuggest.commit',
-                      title: 'Accept'
-                    },
-                    isInlineCompletion: true,
-                    kind: monaco.languages.CompletionItemKind.Text,
-                    detail: 'AI Suggestion'
-                  }],
-                  dispose() {},
-                })
-
-              } catch (err) {
-                console.error('[Ghost Text] Error:', err)
-                resolve({ items: [], dispose() {} })
-              }
-            }, debounceMs) // HTML: un poco más de debounce para alinear con sugerencias del editor
-          })
-
-        } catch (err) {
-          console.error('[Ghost Text] Provider error:', err)
-          return { items: [], dispose() {} }
-        }
-      },
-      
-      freeInlineCompletions() {
-        // Limpiar caché cuando se liberan completions
-        lastPosition = null
-        lastSuggestion = ''
-      },
-    })
-  }
-}
-
-// ── HTML snippets estilo Emmet básico ────────────────────────────────────
-function registerInlineGhostProvidersV2(monaco, state) {
-  console.log('[Ghost Text] Registering Cursor-style inline providers...')
-
-  const inlineLanguages = [
-    'plaintext', 'javascript', 'typescript', 'python', 'go', 'java', 'php',
-    'csharp', 'cpp', 'html', 'css', 'json', 'markdown',
-    'shell', 'sql', 'yaml', 'rust', 'javascriptreact', 'typescriptreact'
-  ]
-
-  let currentRequest = null
-  let debounceTimer = null
-  let lastKey = ''
-  let lastSuggestion = ''
-  let lastRejectKey = ''
-  let lastRejectAt = 0
-
-  function modelToFilePath(model) {
-    const uri = model?.uri
-    if (uri?.scheme === 'inmemory') {
-      return decodeURIComponent(uri.path || '').replace(/^\/+/, '').replace(/\//g, '\\')
-    }
-    return state.currentFile || ''
-  }
-
-  function getImmediateContext(model, position) {
-    const line = model.getLineContent(position.lineNumber)
-    return {
-      beforeCursor: line.slice(0, position.column - 1),
-      afterCursor: line.slice(position.column - 1),
-    }
-  }
-
-  function resolveInlineApiKey(aiModel) {
-    if (!aiModel) return ''
-    if (aiModel.includes('deepseek')) return localStorage.getItem('ide_deepseek_api_key') || ''
-    if (aiModel.includes('llama') || aiModel.includes('groq')) return localStorage.getItem('ide_groq_api_key') || ''
-    return ''
-  }
-
-  function shouldTriggerGhostText(model, context) {
-    const { beforeCursor, afterCursor } = context
-    if (!beforeCursor || !beforeCursor.trim()) return false
-
-    const language = model.getLanguageId()
-    const trimmed = beforeCursor.trim()
-    const prevChar = beforeCursor.slice(-1)
-    const nextChar = afterCursor.slice(0, 1)
-
-    if (/^[\]\)\}\>,;]$/.test(prevChar)) return false
-    if (trimmed.length < 2 && !/[.\(<{"'`[]/.test(prevChar)) return false
-    if (/^\s+$/.test(afterCursor)) return false
-    if (language === 'markdown' && /^#{1,6}\s*$/.test(trimmed)) return false
-    if (/^\s*(\/\/|#|\*)/.test(trimmed) && !/[=:(,'\"`[{.]$/.test(prevChar)) return false
-    if (nextChar && /\w/.test(prevChar) && /\w/.test(nextChar)) return false
-
-    return true
-  }
-
-  function buildGhostKey(model, position) {
-    const totalText = model.getValue()
-    const offset = model.getOffsetAt(position)
-    const prefix = totalText.slice(Math.max(0, offset - 600), offset)
-    const suffix = totalText.slice(offset, Math.min(totalText.length, offset + 180))
-    return `${model.getLanguageId()}::${position.lineNumber}:${position.column}::${prefix}@@${suffix}`
-  }
-
-  function createInlineResult(insertText, position, detail) {
-    return {
-      items: [{
-        insertText,
-        range: new monaco.Range(
-          position.lineNumber,
-          position.column,
-          position.lineNumber,
-          position.column
-        ),
-        isInlineCompletion: true,
-        kind: monaco.languages.CompletionItemKind.Text,
-        detail
-      }],
-      dispose() {},
-    }
-  }
-
-  for (const lang of inlineLanguages) {
-    monaco.languages.registerInlineCompletionsProvider(lang, {
-      provideInlineCompletions: async (model, position, context, token) => {
-        try {
-          const key = buildGhostKey(model, position)
-          if (key === lastKey && lastSuggestion) {
-            return createInlineResult(lastSuggestion, position, 'AI Suggestion (cached)')
-          }
-
-          if (key === lastRejectKey && (Date.now() - lastRejectAt) < 1200) {
-            return { items: [], dispose() {} }
-          }
-
-          const immediate = getImmediateContext(model, position)
-          if (!shouldTriggerGhostText(model, immediate)) {
-            return { items: [], dispose() {} }
-          }
-
-          if (currentRequest) {
-            currentRequest.cancelled = true
-            currentRequest = null
-          }
-          if (debounceTimer) clearTimeout(debounceTimer)
-
-          return new Promise((resolve) => {
-            const language = model.getLanguageId()
-            const debounceMs = language === 'html' ? 170 : 110
-
-            debounceTimer = setTimeout(async () => {
-              try {
-                if (token.isCancellationRequested) {
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                const totalText = model.getValue()
-                const offset = model.getOffsetAt(position)
-                const contextSize = language === 'html' ? 6500 : 4500
-                const suffixLen = language === 'html' ? 1400 : 900
-                const prefix = totalText.slice(Math.max(0, offset - contextSize), offset)
-                const suffix = totalText.slice(offset, Math.min(totalText.length, offset + suffixLen))
-                const filePath = modelToFilePath(model)
-                const currentLineNum = position.lineNumber
-                const startLine = Math.max(1, currentLineNum - 45)
-                const endLine = Math.min(model.getLineCount(), currentLineNum + 28)
-
-                let extendedContext = ''
-                for (let i = startLine; i <= endLine; i++) {
-                  extendedContext += model.getLineContent(i) + '\n'
-                }
-
-                const aiModel = state.aiModel || 'deepseek-chat'
-                const apiKey = resolveInlineApiKey(aiModel)
-                if (!apiKey) {
-                  lastRejectKey = key
-                  lastRejectAt = Date.now()
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                const structuralContext = buildStructuralContext(model, position, language)
-                const requestObj = { cancelled: false, key }
-                currentRequest = requestObj
-
-                const suggestion = await withTimeout(
-                  window.api.aiInlineComplete({
-                    model: aiModel,
-                    prefix,
-                    suffix,
-                    extendedContext,
-                    language,
-                    filePath,
-                    currentLine: currentLineNum,
-                    beforeCursor: immediate.beforeCursor,
-                    structuralContext,
-                    apiKey,
-                  }),
-                  12000
-                )
-
-                if (requestObj.cancelled || token.isCancellationRequested) {
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                if (currentRequest === requestObj) currentRequest = null
-
-                let cleaned = sanitizeInlineCompletion(
-                  suggestion,
-                  immediate.beforeCursor,
-                  language,
-                  suffix,
-                  structuralContext
-                )
-
-                if (cleaned && cleaned.length > 1200) {
-                  cleaned = cleaned.slice(0, 1200)
-                }
-
-                if (!cleaned || !cleaned.trim()) {
-                  lastRejectKey = key
-                  lastRejectAt = Date.now()
-                  resolve({ items: [], dispose() {} })
-                  return
-                }
-
-                lastKey = key
-                lastSuggestion = cleaned
-                resolve(createInlineResult(cleaned, position, 'AI Suggestion'))
-              } catch (err) {
-                if (currentRequest?.key === key) currentRequest = null
-                lastRejectKey = key
-                lastRejectAt = Date.now()
-                console.error('[Ghost Text] V2 error:', err)
-                resolve({ items: [], dispose() {} })
-              }
-            }, debounceMs)
-          })
-        } catch (err) {
-          console.error('[Ghost Text] V2 provider error:', err)
-          return { items: [], dispose() {} }
-        }
-      },
-
-      freeInlineCompletions() {
-        lastKey = ''
-        lastSuggestion = ''
-      },
-    })
-  }
-}
-
+// ── HTML abbreviations are only offered in markup positions. ─────────────
 function registerHtmlSnippetCompletions(monaco) {
   const htmlSnippets = {
     html: '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n  <title>$1</title>\n</head>\n<body>\n  $0\n</body>\n</html>',
@@ -3119,8 +2480,9 @@ function registerHtmlSnippetCompletions(monaco) {
   }
 
   monaco.languages.registerCompletionItemProvider('html', {
-    triggerCharacters: ['<', ' ', '.', '#'],
     provideCompletionItems(model, position) {
+      const prefix = model.getValueInRange({ startLineNumber: Math.max(1, position.lineNumber - 70), startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column })
+      if (!canOfferHtmlAbbreviation(prefix)) return { suggestions: [] }
       const word = model.getWordUntilPosition(position)
       const range = new monaco.Range(
         position.lineNumber,
@@ -3129,7 +2491,7 @@ function registerHtmlSnippetCompletions(monaco) {
         word.endColumn
       )
 
-      const suggestions = Object.entries(htmlSnippets).map(([key, value]) => ({
+      const suggestions = Object.entries(htmlSnippets).filter(([key]) => key.startsWith(word.word.toLowerCase())).map(([key, value]) => ({
         label: key,
         kind: monaco.languages.CompletionItemKind.Snippet,
         insertText: value,
@@ -3140,394 +2502,5 @@ function registerHtmlSnippetCompletions(monaco) {
 
       return { suggestions }
     },
-  })
-}
-
-function sanitizeInlineCompletion(
-  suggestion,
-  beforeCursor = '',
-  language = 'plaintext',
-  suffix = '',
-  structuralContext = null
-) {
-  if (!suggestion) return ''
-
-  console.log('[editor] sanitizeInlineCompletion input:', suggestion.substring(0, 100))
-
-  // Limpiar sugerencia pero PRESERVAR saltos de línea para HTML
-  let cleaned = suggestion
-    .replace(/^```[\w-]*\n?/gm, '')
-    .replace(/```$/gm, '')
-    .replace(/^`+|`+$/g, '')
-    .trimEnd()
-
-  // Si es HTML, preservar estructura y saltos de línea
-  if (cleaned.includes('<!DOCTYPE') || cleaned.includes('<html')) {
-    console.log('[editor] HTML detected, preserving structure')
-    cleaned = cleaned
-      .replace(/>\s+</g, '>\n<') // Asegurar saltos entre etiquetas
-      .replace(/([>])\s+/g, '$1\n') // Saltos después de cierre
-      .replace(/\s+([<])/g, '\n$1') // Saltos antes de apertura
-      .replace(/\n\s*\n/g, '\n') // Reducir múltiples saltos
-      .trim()
-  } else {
-    // Para código normal, limpiar pero mantener saltos de línea lógicos
-    cleaned = cleaned
-      .replace(/[ \t]+/g, ' ')
-      .replace(/^[ \t]+/gm, '')
-      .replace(/[ \t]+$/gm, '')
-      .trim()
-  }
-
-  // El modelo a veces repite desde el inicio de la frase aunque ya esté escrita
-  // (ej. antes "viajes a g" y sugiere "viajes a Guatemala" → debe quedar "uatemala").
-  cleaned = stripLeadingOverlapWithBeforeCursor(cleaned, beforeCursor)
-  if (!cleaned.trim()) return ''
-
-  // Evitar duplicar el prefijo
-  if (beforeCursor.endsWith(cleaned.substring(0, Math.min(50, cleaned.length)))) {
-    return ''
-  }
-
-  // Evitar insertar texto que ya está inmediatamente después del cursor.
-  // Esto reduce duplicados típicos como </title></title> o llaves dobles.
-  cleaned = stripOverlapWithSuffix(cleaned, suffix)
-  if (!cleaned.trim()) return ''
-  if (String(suffix).startsWith(cleaned)) return ''
-
-  // En HTML, evitar que cierre repetido de tags ensucie la estructura.
-  if (language === 'html' && /^<\/[a-zA-Z][\w-]*>\s*$/.test(cleaned) && suffix.trim().startsWith(cleaned.trim())) {
-    return ''
-  }
-
-  if (language === 'html') {
-    cleaned = enforceStrictHtmlSuggestion(cleaned, beforeCursor, suffix, structuralContext)
-    if (!cleaned.trim()) return ''
-    cleaned = ensureHtmlTextWordSpacing(beforeCursor, cleaned, structuralContext)
-    if (!cleaned.trim()) return ''
-  }
-
-  console.log('[editor] sanitizeInlineCompletion output:', cleaned.substring(0, 100))
-  return cleaned
-}
-
-function stripOverlapWithSuffix(text, suffix = '') {
-  if (!text || !suffix) return text
-  const normalizedSuffix = String(suffix)
-  const max = Math.min(text.length, normalizedSuffix.length)
-
-  for (let overlap = max; overlap > 0; overlap--) {
-    const endPart = text.slice(-overlap)
-    const startPart = normalizedSuffix.slice(0, overlap)
-    if (endPart === startPart) {
-      return text.slice(0, -overlap)
-    }
-  }
-  return text
-}
-
-/**
- * Si el final de beforeCursor coincide con el inicio de la sugerencia (p. ej. parcial
- * "… g" + "Guatemala" con solapamiento "viajes a g" / "viajes a G…"), recorta el duplicado.
- * Comparación sin distinguir mayúsculas para palabras en español/inglés.
- */
-function stripLeadingOverlapWithBeforeCursor(suggestion, beforeCursor) {
-  if (!suggestion || !beforeCursor) return suggestion
-  const a = String(beforeCursor)
-  const s = String(suggestion)
-  const max = Math.min(a.length, s.length)
-  let best = 0
-  for (let i = max; i >= 1; i--) {
-    if (a.slice(-i).toLowerCase() === s.slice(0, i).toLowerCase()) {
-      // Evitar solapar solo 1 carácter entre dos letras distintas (p. ej. "… j" + "America"
-      // no debe consumir "J" y dejar "america" pegado a "j" → "jamerica").
-      if (i === 1 && /[a-zA-ZáéíóúÁÉÍÓÚñÑ]$/.test(a) && /^[a-zA-ZáéíóúÁÉÍÓÚñÑ]/.test(s)) {
-        const ac = a.slice(-1).toLowerCase()
-        const sc = s.slice(0, 1).toLowerCase()
-        if (ac !== sc) continue
-      }
-      best = i
-      break
-    }
-  }
-  return best ? s.slice(best) : s
-}
-
-/** Etiquetas donde el ghost text suele completar prosa (no solo markup). */
-const HTML_TEXT_PARENT_TAGS = new Set([
-  'p', 'span', 'div', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'title', 'label', 'button', 'a', 'strong', 'em', 'b', 'i', 'small', 'figcaption', 'blockquote',
-])
-
-/** Palabras cortas tras las que casi siempre sigue otra palabra nueva (español/inglés básico). */
-const HTML_SPACING_STOPWORDS = new Set([
-  'un', 'una', 'unas', 'unos', 'el', 'la', 'los', 'las', 'lo', 'al', 'del', 'de', 'y', 'e', 'o', 'u',
-  'en', 'con', 'por', 'para', 'que', 'quien', 'cuando', 'donde', 'como', 'sin', 'sobre', 'entre',
-  'hacia', 'hasta', 'desde', 'durante', 'mi', 'tu', 'su', 'mis', 'tus', 'sus', 'me', 'te', 'se', 'le', 'les',
-  'nuestro', 'nuestra', 'este', 'esta', 'estos', 'estas', 'ese', 'esa', 'esos', 'esas', 'aquello', 'muy', 'mas', 'más',
-  'tan', 'tanto', 'todo', 'toda', 'todos', 'todas', 'algo', 'nada', 'the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'with', 'from', 'by', 'at', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'my', 'your', 'his', 'her', 'its', 'our', 'their',
-])
-
-function getLastTextTokenBeforeCursor(beforeCursor) {
-  const t = String(beforeCursor).trimEnd()
-  const m = t.match(/([^\s<>]+)$/)
-  if (!m) return ''
-  return m[1].replace(/[.,;:!?)\]}'"»«]+$/, '')
-}
-
-function firstWordOrTagFragment(s) {
-  const t = String(s).trimStart()
-  if (t.startsWith('<')) return { isTag: true, word: '' }
-  const m = t.match(/^([^\s<]+)/)
-  return { isTag: false, word: (m && m[1]) ? m[1].replace(/^[,;:.]+/, '') : '' }
-}
-
-/**
- * Inserta espacio entre palabras en contenido HTML cuando el modelo olvida el separador
- * ("… de un" + "texto" → "… un texto") o cuando una sola letra + nombre propio en Title Case.
- */
-function ensureHtmlTextWordSpacing(beforeCursor, cleaned, structuralContext) {
-  if (!cleaned || !beforeCursor) return cleaned
-  if (!structuralContext?.inElementContent) return cleaned
-  const top = String(structuralContext.openHtmlTags?.[structuralContext.openHtmlTags.length - 1] || '').toLowerCase()
-  if (!HTML_TEXT_PARENT_TAGS.has(top)) return cleaned
-
-  const b = String(beforeCursor)
-  let s = String(cleaned)
-  const { isTag, word: firstW } = firstWordOrTagFragment(s)
-  if (isTag || !firstW) return cleaned
-  if (/\s$/.test(b) || /^\s/.test(s)) return cleaned
-  if (!/[\w\u00c0-\u024fñÑ]$/.test(b)) return cleaned
-
-  const lastTok = getLastTextTokenBeforeCursor(b)
-  if (!lastTok) return cleaned
-  const lt = lastTok.toLowerCase()
-  const fw = firstW.toLowerCase()
-
-  // Continuación de la misma palabra (prefijo ya escrito)
-  if (fw.startsWith(lt) && lt.length >= 2 && fw.length > lt.length) return cleaned
-
-  if (HTML_SPACING_STOPWORDS.has(lt)) return ' ' + s
-
-  // "creacion de" + "un texto" o "… de" + "un …": la primera palabra sugerida es artículo/preposición
-  if (HTML_SPACING_STOPWORDS.has(fw)) return ' ' + s
-
-  // Una letra minúscula + palabra que empieza en mayúscula (nombre propio): suele ser palabra nueva
-  if (lastTok.length === 1 && /^[a-záéíóúñ]$/i.test(lastTok) && /^[A-ZÁÉÍÓÚÑ]/.test(firstW)) return ' ' + s
-
-  return cleaned
-}
-
-function buildStructuralContext(model, position, language) {
-  const currentLineText = model.getLineContent(position.lineNumber)
-  const col = Math.max(0, position.column - 1)
-  const lineBeforeCursor = currentLineText.slice(0, col)
-  const lineAfterCursor = currentLineText.slice(col)
-  const previousNonEmptyLine = getNearestNonEmptyLine(model, position.lineNumber, -1)
-  const nextNonEmptyLine = getNearestNonEmptyLine(model, position.lineNumber, 1)
-  const indent = currentLineText.match(/^\s*/)?.[0] || ''
-
-  const context = {
-    language,
-    currentLineText,
-    lineBeforeCursor: lineBeforeCursor.slice(-140),
-    lineAfterCursor: lineAfterCursor.slice(0, 140),
-    previousNonEmptyLine,
-    nextNonEmptyLine,
-    indentSize: indent.length,
-  }
-
-  if (language === 'html') {
-    const offset = model.getOffsetAt(position)
-    const textBefore = model.getValue().slice(0, offset)
-    const openStack = getOpenHtmlTags(textBefore).slice(-14)
-    context.openHtmlTags = openStack
-    context.openTagsChain = openStack.length ? openStack.join(' > ') : ''
-    const inOpeningTag = isInsideOpeningTag(textBefore)
-    context.inOpeningTag = inOpeningTag
-    context.inElementContent = openStack.length > 0 && !inOpeningTag
-    context.inTag = inOpeningTag
-    const top = openStack[openStack.length - 1] || ''
-    if (top && context.inElementContent) {
-      context.completeWithHint = `Dentro de <${top}>: continuar texto o cerrar con </${top}> si corresponde; no anidar otro <${top}>.`
-    }
-    if (top && inOpeningTag) {
-      context.completeWithHint = `Dentro de la apertura de <${top}>: completar atributos o el >; no repetir <${top}>.`
-    }
-  }
-
-  return context
-}
-
-/** True si el cursor está entre el último '<' y el siguiente '>' (atributos / nombre de etiqueta). */
-function isInsideOpeningTag(textBefore) {
-  const lastLt = textBefore.lastIndexOf('<')
-  if (lastLt === -1) return false
-  const frag = textBefore.slice(lastLt)
-  return !frag.includes('>')
-}
-
-function getNearestNonEmptyLine(model, fromLine, direction) {
-  const lineCount = model.getLineCount()
-  let line = fromLine + direction
-  while (line >= 1 && line <= lineCount) {
-    const text = model.getLineContent(line).trim()
-    if (text) return text
-    line += direction
-  }
-  return ''
-}
-
-function getOpenHtmlTags(text) {
-  const tags = []
-  const tagPattern = /<\/?([a-zA-Z][\w-]*)\b[^>]*>/g
-  const voidTags = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'])
-  let m
-  while ((m = tagPattern.exec(text)) !== null) {
-    const full = m[0]
-    const name = m[1].toLowerCase()
-    const isClosing = full.startsWith('</')
-    const isSelfClosing = full.endsWith('/>') || voidTags.has(name)
-    if (!isClosing && !isSelfClosing) {
-      tags.push(name)
-    } else if (isClosing) {
-      for (let i = tags.length - 1; i >= 0; i--) {
-        if (tags[i] === name) {
-          tags.splice(i, 1)
-          break
-        }
-      }
-    }
-  }
-  return tags
-}
-
-function enforceStrictHtmlSuggestion(suggestion, prefix, suffix, structuralContext) {
-  let out = suggestion
-  const safePrefix = String(prefix || '')
-  const safeSuffix = String(suffix || '')
-  const topOpenTag = structuralContext?.openHtmlTags?.[structuralContext.openHtmlTags.length - 1] || ''
-  const inElement = structuralContext?.inElementContent === true
-
-  // Solo permitir documento completo al inicio del archivo.
-  if (/<!DOCTYPE|<html\b/i.test(out) && safePrefix.trim().length > 0) {
-    return ''
-  }
-
-  // Dentro del contenido de una etiqueta: no sugerir otra apertura del mismo tag (ej. <a> dentro de <a>).
-  if (inElement && topOpenTag) {
-    const reOpenSame = new RegExp(`^\\s*<${topOpenTag}\\b[^>]*>`, 'i')
-    out = out.replace(reOpenSame, '').trim()
-    const dupClose = new RegExp(`(</${topOpenTag}>\\s*){2,}`, 'gi')
-    out = out.replace(dupClose, `</${topOpenTag}>`)
-    const sandwiched = new RegExp(`</${topOpenTag}>\\s*<${topOpenTag}\\b[^>]*>`, 'gi')
-    out = out.replace(sandwiched, `</${topOpenTag}>`)
-  }
-
-  // Si estamos escribiendo dentro de una etiqueta, preferir sugerencias de una sola línea.
-  if (structuralContext?.inTag || structuralContext?.inOpeningTag) {
-    out = out.split('\n')[0].trim()
-  }
-
-  // Si la sugerencia solo cierra una etiqueta distinta al tope, descartarla.
-  const closeOnly = out.trim().match(/^<\/([a-zA-Z][\w-]*)>\s*$/)
-  if (closeOnly) {
-    const closeTag = closeOnly[1].toLowerCase()
-    if (topOpenTag && closeTag !== String(topOpenTag).toLowerCase()) {
-      return ''
-    }
-    if (safeSuffix.trimStart().startsWith(out.trim())) {
-      return ''
-    }
-  }
-
-  // Nunca cerrar secciones mayores desde ghost text normal
-  // (evita casos como </body></html> cuando solo querías otro <p>).
-  out = out
-    .replace(/<\/head>\s*$/i, '')
-    .replace(/<\/body>\s*$/i, '')
-    .replace(/<\/html>\s*$/i, '')
-
-  // Si intenta inyectar cierres mayores en medio del texto, cortar ahí.
-  const majorCloseIdx = out.search(/<\/(?:head|body|html)>/i)
-  if (majorCloseIdx >= 0) {
-    out = out.slice(0, majorCloseIdx).trim()
-  }
-
-  // Evitar que meta un nuevo documento o <body>/<head> dentro de contenido.
-  if (safePrefix.trim().length > 0 && /<(?:html|head|body)\b/i.test(out)) {
-    return ''
-  }
-
-  // Cuando hay un tag abierto concreto (ej. p, li, div), priorizar solo ese bloque.
-  if (topOpenTag) {
-    const closingTag = `</${topOpenTag}>`
-    const closePos = out.toLowerCase().indexOf(closingTag.toLowerCase())
-    if (closePos >= 0) {
-      const afterClose = out.slice(closePos + closingTag.length).trim()
-      // Si después del cierre quiere agregar más bloques, recortamos.
-      if (afterClose) {
-        out = out.slice(0, closePos + closingTag.length)
-      }
-    }
-  }
-
-  // Evitar bloques enormes en ghost text HTML si no son explícitamente un documento.
-  const lineCount = out.split('\n').length
-  if (lineCount > 8 && !/^(\s*html|\s*htm)\s*$/i.test(safePrefix.trim())) {
-    out = out.split('\n').slice(0, 8).join('\n')
-  }
-
-  return out.trim()
-}
-
-// Función helper para detectar si estamos en un string
-function isInString(model, position) {
-  const line = model.getLineContent(position.lineNumber)
-  const beforeCursor = line.slice(0, position.column - 1)
-  
-  let inString = false
-  let stringChar = null
-  let escaped = false
-  
-  for (let i = 0; i < beforeCursor.length; i++) {
-    const char = beforeCursor[i]
-    
-    if (escaped) {
-      escaped = false
-      continue
-    }
-    
-    if (char === '\\') {
-      escaped = true
-      continue
-    }
-    
-    if ((char === '"' || char === "'") && !escaped) {
-      if (!inString) {
-        inString = true
-        stringChar = char
-      } else if (char === stringChar) {
-        inString = false
-        stringChar = null
-      }
-    }
-  }
-  
-  return inString
-}
-
-function withTimeout(promise, ms) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout')), ms)
-    promise
-      .then(v => {
-        clearTimeout(t)
-        resolve(v)
-      })
-      .catch(err => {
-        clearTimeout(t)
-        reject(err)
-      })
   })
 }

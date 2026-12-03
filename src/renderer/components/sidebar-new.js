@@ -6,6 +6,7 @@
 import { FileManager } from './file-manager.js'
 import { ExtensionsPanel } from './ExtensionsPanel.js'
 import { icon } from '../utils/icons.js'
+import { setSurfaceVisible, isSurfaceVisible, transitionSurfaceGroup, finishSurfaceMotion } from '../utils/surface-motion.js'
 
 export function createSidebar(container, state) {
   let fileManager = null
@@ -53,7 +54,7 @@ export function createSidebar(container, state) {
 
   // ── Función central de switch de paneles ──────────────────────────────
   function switchPanel(panelId) {
-    if (window.innerWidth <= 768 && container.classList.contains('sidebar-panel-open') && state.sidebarPanel === panelId) {
+    if (window.innerWidth <= 768 && container.classList.contains('sidebar-panel-open') && state.sidebarPanel === panelId && isSurfaceVisible(document.getElementById(`panel-${panelId}`))) {
       closeCompactSidebar()
       return
     }
@@ -63,14 +64,8 @@ export function createSidebar(container, state) {
       b.setAttribute('aria-pressed', String(b.dataset.panel === panelId))
     })
 
-    // Ocultar todos los paneles
-    container.querySelectorAll('.sidebar-panel').forEach(p => {
-      p.style.display = 'none'
-    })
-
-    // Mostrar el panel objetivo
     const target = document.getElementById(`panel-${panelId}`)
-    if (target) target.style.display = 'flex'
+    const transition = transitionSurfaceGroup(container, [...container.querySelectorAll('.sidebar-panel')], target ? [target] : [], { display: 'flex', axis: 'x', direction: -1 })
     if (window.innerWidth <= 768) container.classList.add('sidebar-panel-open')
 
     state.sidebarPanel = panelId
@@ -98,7 +93,7 @@ export function createSidebar(container, state) {
 
     // Focus en búsqueda al abrir
     if (panelId === 'search') {
-      setTimeout(() => document.getElementById('search-query')?.focus(), 50)
+      transition.then(completed => { if (completed && state.sidebarPanel === 'search') document.getElementById('search-query')?.focus() })
     }
   }
 
@@ -108,8 +103,9 @@ export function createSidebar(container, state) {
   })
 
   function closeCompactSidebar() {
-    container.classList.remove('sidebar-panel-open')
-    container.querySelectorAll('.sidebar-panel').forEach(panel => { panel.style.display = 'none' })
+    transitionSurfaceGroup(container, [...container.querySelectorAll('.sidebar-panel')], [], { display: 'flex', axis: 'x', direction: -1 }).then(completed => {
+      if (completed) container.classList.remove('sidebar-panel-open')
+    })
   }
 
   document.addEventListener('click', (event) => {
@@ -126,7 +122,7 @@ export function createSidebar(container, state) {
     else {
       container.classList.remove('sidebar-panel-open')
       const activePanel = document.getElementById(`panel-${state.sidebarPanel}`)
-      if (activePanel) activePanel.style.display = 'flex'
+      if (activePanel) { setSurfaceVisible(activePanel, true, { display: 'flex' }); finishSurfaceMotion(activePanel) }
     }
   })
 

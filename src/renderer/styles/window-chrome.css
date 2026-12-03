@@ -1,0 +1,91 @@
+/* A single workbench header replaces the operating system's title/menu rows. */
+.workbench-toolbar {
+  grid-template-columns: minmax(max-content, 1fr) minmax(170px, 380px) minmax(max-content, 1fr);
+  padding-right: 6px;
+  gap: 16px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.workbench-leading, .workbench-trailing { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.workbench-trailing { justify-self: end; gap: 12px; }
+.workbench-brand { flex-shrink: 0; }
+.workbench-menubar { display: flex; align-items: center; gap: 2px; -webkit-app-region: no-drag; }
+.workbench-menubar > button {
+  min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px;
+  color: var(--text-secondary); background: transparent; cursor: pointer;
+  font: 11px var(--font-ui); white-space: nowrap;
+  transition: background 130ms ease-out, color 130ms ease-out;
+}
+.workbench-menubar > button:hover,
+.workbench-menubar > button[aria-expanded='true'] { background: var(--surface-hover); color: var(--text-primary); }
+.workbench-menubar > button[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
+.workbench-menubar > button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.workbench-project, .workbench-layout, .window-controls { -webkit-app-region: no-drag; }
+.window-controls { display: flex; align-items: center; gap: 2px; padding-left: 10px; border-left: 1px solid var(--glass-border); }
+.window-controls > button {
+  display: grid; place-items: center; width: 36px; height: 30px; padding: 0;
+  color: var(--text-secondary); background: transparent; border: 0; border-radius: 6px;
+  cursor: pointer; transition: color 130ms ease-out, background 130ms ease-out;
+}
+.window-controls > button svg { stroke-width: 1.5; }
+.window-controls > button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.window-controls > button:active { background: var(--accent-soft); }
+.window-controls > button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.window-controls > button[data-window-action='close']:hover,
+.window-controls > button[data-window-action='close']:active { background: var(--error); color: var(--text-inverse); }
+.window-controls > button:disabled { opacity: .5; cursor: default; }
+.workbench-toolbar[data-window-focused='false'] .workbench-wordmark { color: var(--text-secondary); }
+.workbench-toolbar[data-window-fullscreen='true'] .window-controls { border-left-color: transparent; }
+
+.workbench-menu-popup {
+  position: fixed; z-index: 3000; min-width: 250px; max-width: min(320px, calc(100vw - 16px));
+  display: flex; flex-direction: column; padding: 5px;
+  overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--glass-border); border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-bg) 96%, transparent);
+  color: var(--text-primary); box-shadow: 0 12px 36px #0005;
+  backdrop-filter: blur(18px) saturate(115%); -webkit-app-region: no-drag;
+}
+.workbench-menu-popup [role='menuitem'] {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  min-height: 32px; width: 100%; padding: 0 10px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--text-primary); text-align: left;
+  font: 12px var(--font-ui); cursor: pointer;
+  transition: background 100ms ease-out;
+}
+.workbench-menu-popup [role='menuitem']:hover,
+.workbench-menu-popup [role='menuitem']:focus { background: var(--accent-soft); outline: none; }
+.workbench-menu-popup [role='menuitem']:focus-visible { box-shadow: inset 0 0 0 1px var(--ui-border-hover); }
+.workbench-menu-popup [role='menuitem']:disabled { color: var(--text-tertiary); cursor: default; }
+.workbench-menu-popup kbd { margin-left: auto; color: var(--text-tertiary); font: 10px var(--font-ui); white-space: nowrap; }
+.workbench-menu-popup [role='separator'] { height: 1px; margin: 5px 7px; background: var(--glass-border); }
+
+/* Splash remains a draggable, solid-black client area with no native chrome. */
+.startup { -webkit-app-region: drag; }
+.startup-error { -webkit-app-region: no-drag; }
+
+@media (max-width: 1100px) {
+  .workbench-toolbar { gap: 10px; padding-left: 12px; }
+  .workbench-leading { gap: 10px; }
+  .workbench-trailing { gap: 8px; }
+  .workbench-menubar > button { padding: 0 6px; }
+  .window-controls { padding-left: 6px; }
+  .window-controls > button { width: 32px; }
+}
+@media (max-width: 768px) {
+  .workbench-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding-left: 8px; }
+  .workbench-leading { gap: 4px; }
+  .workbench-trailing { gap: 6px; }
+  .workbench-menubar > button { padding: 0 5px; font-size: 10px; }
+  .window-controls > button { width: 29px; }
+  .workbench-project { padding: 0 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench-menubar > button, .window-controls > button,
+  .workbench-menu-popup [role='menuitem'] { transition-duration: 0ms; }
+}
+@media (forced-colors: active) {
+  .workbench-menu-popup { border-color: CanvasText; }
+  .workbench-menu-popup [role='menuitem']:focus,
+  .window-controls > button:hover { color: HighlightText; background: Highlight; }
+}

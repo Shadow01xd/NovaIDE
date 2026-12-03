@@ -1,0 +1,53 @@
+{
+  "source": "nvcode-source.png",
+  "mark": "nvcode-mark.png",
+  "width": 1254,
+  "height": 1254,
+  "sha256": "0606d1a7987a367563da0189e7e9e6f7e6e71177dfa02821fe48bb99a76e15ea",
+  "markSha256": "73a721a98daae03e961edcb43a10ffede58e344fb51243b99c49bc531fa3f530",
+  "processing": "Every original RGB byte unchanged; alpha matte from measured elliptical limbs and source light; dark interiors opaque.",
+  "silhouettes": [
+    {
+      "origin": {
+        "x": 494.076,
+        "y": 565.554,
+        "scale": 264.594
+      },
+      "coefficients": [
+        1.0066539234233045,
+        0.1474838136857526,
+        1.096559480778176,
+        -0.012861981970615846,
+        0.035752805880954835
+      ],
+      "x": 496.09226860963673,
+      "y": 561.1049276631737,
+      "minorRadius": 248.07927435651308,
+      "majorRadius": 269.36270996622767,
+      "angle": 60.68316100078452,
+      "samples": 166,
+      "rmsError": 0.37356660934772423
+    },
+    {
+      "origin": {
+        "x": 773.718,
+        "y": 790.02,
+        "scale": 265.848
+      },
+      "coefficients": [
+        1.0107121919905382,
+        0.11651955974303202,
+        1.0917255059825155,
+        0.01597369965252949,
+        0.08662236348756162
+      ],
+      "x": 772.2205505103805,
+      "y": 779.5531290658976,
+      "minorRadius": 251.17853999887802,
+      "majorRadius": 268.74613010497285,
+      "angle": 62.40499115177977,
+      "samples": 102,
+      "rmsError": 0.3655749684919067
+    }
+  ]
+}

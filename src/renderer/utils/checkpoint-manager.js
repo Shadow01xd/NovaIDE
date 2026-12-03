@@ -1,32 +1,19 @@
-// src/renderer/utils/checkpoint-manager.js
-/**
- * Sistema de checkpoints tipo Cursor.
- * Guarda el estado completo (archivos Y directorios) ANTES de que el agente
- * los modifique, permitiendo restaurar cualquier cambio con un solo clic.
- *
- * Estructura de un checkpoint:
- * {
- *   id, label, timestamp,
- *   entries: [
- *     { path, type: 'file',      content, existed }
- *     { path, type: 'directory', existed }
- *   ]
- * }
- */
-
+// The main process owns binary snapshots, atomic persistence and guarded restore.
+// This client deliberately does not fall back to unsafe UTF-8/localStorage copies.
 export class CheckpointManager {
   constructor() {
     this.checkpoints = []
-    this.maxCheckpoints = 30
-    this._staged = [] // [{ path, type: 'file'|'directory' }]
+    this._staged = []
     this.workspacePath = null
-    this.storageFileName = '.ai_checkpoints.json'
     this._loadedWorkspace = null
+    this._generation = 0
   }
 
-  getStoragePath() {
-    if (!this.workspacePath) return null
-    return this.workspacePath.replace(/[/\\]+$/, '') + '/' + this.storageFileName
+  _api(name) {
+    const method = window.api?.[name]
+    if (typeof method !== 'function') throw new Error('El almacén de historial del agente no está disponible. Reinicia NVCode.')
+    if (!this.workspacePath) throw new Error('Abre una carpeta de proyecto antes de crear un checkpoint.')
+    return method
   }
 
   async setWorkspace(workspacePath) {
@@ -34,257 +21,109 @@ export class CheckpointManager {
     if (normalized === this.workspacePath && this._loadedWorkspace === normalized) return
     this.workspacePath = normalized
     this._staged = []
-    await this.loadFromDisk()
+    this.checkpoints = []
+    this._loadedWorkspace = null
+    const generation = ++this._generation
+    if (!normalized) return
+    const result = await this._api('agentHistoryLoad')(normalized)
+    if (generation !== this._generation) return
+    this.checkpoints = result.checkpoints || []
+    if (result.restoreRecoveryRequired) throw new Error('Una restauración quedó interrumpida; conserva el historial y revisa el registro de recuperación antes de modificar archivos.')
+    this._loadedWorkspace = normalized
   }
 
   async loadFromDisk() {
-    if (!this.workspacePath) {
-      this.checkpoints = []
-      this._loadedWorkspace = null
-      return
-    }
-
-    const storagePath = this.getStoragePath()
-    try {
-      const r = await window.api.agentReadFile(storagePath)
-      if (!r?.success || !r.content) {
-        this.checkpoints = []
-      } else {
-        const parsed = JSON.parse(r.content)
-        this.checkpoints = Array.isArray(parsed?.checkpoints) ? parsed.checkpoints : []
-      }
-    } catch {
-      this.checkpoints = []
-    }
-    this._loadedWorkspace = this.workspacePath
+    this._loadedWorkspace = null
+    return this.setWorkspace(this.workspacePath)
   }
 
-  async persist() {
-    if (!this.workspacePath) return
-    const storagePath = this.getStoragePath()
-    const payload = {
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      checkpoints: this.checkpoints,
-    }
-    await window.api.agentWriteFile(storagePath, JSON.stringify(payload, null, 2))
+  // Older callers may await persist; all actual changes are already committed
+  // by a main-process method before their promise resolves.
+  async persist() {}
+
+  stageFile(filePath) { this._stage(filePath, 'file') }
+  stageDirectory(dirPath, options = {}) { this._stage(dirPath, 'directory', options) }
+  _stage(filePath, type, options = {}) {
+    if (!filePath) return
+    const previous = this._staged.find(item => item.path === filePath)
+    if (previous) Object.assign(previous, { type, ...options })
+    else this._staged.push({ path: filePath, type, ...options })
   }
 
-  // ── Staging ────────────────────────────────────────────────
-
-  stageFile(filePath) {
-    if (filePath && !this._staged.some(s => s.path === filePath)) {
-      this._staged.push({ path: filePath, type: 'file' })
-    }
+  _replace(checkpoint) {
+    if (!checkpoint) return null
+    const index = this.checkpoints.findIndex(item => item.id === checkpoint.id)
+    if (index < 0) this.checkpoints.push(checkpoint)
+    else this.checkpoints[index] = checkpoint
+    return checkpoint.id
   }
 
-  stageDirectory(dirPath) {
-    if (dirPath && !this._staged.some(s => s.path === dirPath)) {
-      this._staged.push({ path: dirPath, type: 'directory' })
-    }
-  }
-
-  // ── Crear checkpoint ───────────────────────────────────────
-
-  /**
-   * Captura el estado actual de todos los paths staged.
-   * Para directorios: hace un snapshot recursivo completo.
-   * @param {string} label
-   * @returns {Promise<string|null>} id del checkpoint
-   */
   async createCheckpoint(label, meta = {}) {
-    const staged = [...this._staged]
-    this._staged = []
-    if (staged.length === 0) return null
-
-    const entries = []
-
-    for (const item of staged) {
-      if (item.type === 'directory') {
-        await this._snapshotDirectory(item.path, entries)
-      } else {
-        await this._snapshotFile(item.path, entries)
-      }
-    }
-
-    if (entries.length === 0) return null
-
-    const id = `cp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-    const cp = { id, label, timestamp: Date.now(), entries, meta }
-    this.checkpoints.push(cp)
-    if (this.checkpoints.length > this.maxCheckpoints) this.checkpoints.shift()
-    await this.persist()
-    return id
-  }
-
-  async _snapshotFile(filePath, entries) {
+    const staged = this._staged.splice(0)
+    if (!staged.length) return null
+    const generation = this._generation
     try {
-      const r = await window.api.agentReadFile(filePath)
-      entries.push({
-        path: filePath,
-        type: 'file',
-        content: r?.content ?? r ?? '',
-        existed: r?.success !== false,
-      })
-    } catch {
-      entries.push({ path: filePath, type: 'file', content: '', existed: false })
+      const checkpoint = await this._api('agentCheckpointCreate')(this.workspacePath, { label, meta, paths: staged })
+      if (generation !== this._generation) throw new Error('El proyecto cambió durante la captura; no se puede ejecutar la modificación.')
+      return this._replace(checkpoint)
+    } catch (error) {
+      if (generation === this._generation) this._staged.unshift(...staged)
+      throw error
     }
   }
 
-  async _snapshotDirectory(dirPath, entries) {
-    try {
-      const r = await window.api.agentReadDirRecursive(dirPath)
-      if (!r.success) {
-        // Directorio no existe todavía (será creado por el agente)
-        entries.push({ path: dirPath, type: 'directory', existed: false, files: [] })
-        return
-      }
-      // Guardar todos los archivos dentro
-      const files = r.entries.filter(e => !e.isDirectory && !e.skipped).map(e => ({
-        path: e.path,
-        content: e.content ?? '',
-      }))
-      // Guardar lista de subdirectorios (para recrear estructura vacía también)
-      const dirs = r.entries.filter(e => e.isDirectory).map(e => e.path)
-      entries.push({ path: dirPath, type: 'directory', existed: true, files, dirs })
-    } catch {
-      entries.push({ path: dirPath, type: 'directory', existed: false, files: [] })
-    }
+  async addToCheckpoint(id, filePath, type = 'file', options = {}) {
+    const generation = this._generation
+    const checkpoint = await this._api('agentCheckpointAddPaths')(this.workspacePath, id, [{ path: filePath, type, ...options }])
+    if (generation !== this._generation) throw new Error('El proyecto cambió durante la captura del checkpoint.')
+    this._replace(checkpoint)
   }
 
-  // ── Restaurar checkpoint ───────────────────────────────────
-
-  /**
-   * Restaura todos los archivos y directorios al estado del checkpoint.
-   * @param {string} id
-   * @returns {Promise<{ restored: string[], deleted: string[], errors: string[] }>}
-   */
-  async restoreCheckpoint(id) {
-    const cp = this.checkpoints.find(c => c.id === id)
-    if (!cp) throw new Error(`Checkpoint "${id}" no encontrado`)
-
-    const restored = []
-    const deleted = []
-    const errors = []
-
-    for (const entry of cp.entries) {
-      try {
-        if (entry.type === 'file') {
-          if (entry.existed) {
-            // Recrear directorios padre si faltan
-            const r = await window.api.agentWriteFile(entry.path, entry.content)
-            if (r?.success !== false) restored.push(entry.path)
-            else errors.push(`No se pudo restaurar: ${entry.path}`)
-          } else {
-            // El archivo no existía → eliminar si ahora existe
-            try {
-              await window.api.agentDeleteFile(entry.path)
-              deleted.push(entry.path)
-            } catch { /* ya no existe */ }
-          }
-        } else if (entry.type === 'directory') {
-          if (entry.existed) {
-            // Restaurar directorio y todos sus archivos
-            await this._restoreDirectory(entry, restored, errors)
-          } else {
-            // El directorio no existía → eliminarlo si fue creado
-            try {
-              await window.api.agentDeleteDirectory(entry.path)
-              deleted.push(entry.path)
-            } catch { /* ya no existe */ }
-          }
-        }
-      } catch (e) {
-        errors.push(`Error restaurando ${entry.path}: ${e.message}`)
-      }
-    }
-
-    return { restored, deleted, errors }
+  async finalizeCheckpoint(id, paths) {
+    if (!id) return null
+    const generation = this._generation
+    const checkpoint = await this._api('agentCheckpointFinalize')(this.workspacePath, id, paths)
+    if (generation !== this._generation) throw new Error('El proyecto cambió durante la captura del resultado.')
+    this._replace(checkpoint)
+    return checkpoint
   }
+  captureAfter(id, paths) { return this.finalizeCheckpoint(id, paths) }
 
-  async _restoreDirectory(entry, restored, errors) {
-    // 1. Primero crear el directorio raíz y subdirectorios
-    try {
-      await window.api.agentCreateDir(entry.path)
-    } catch {}
-
-    if (entry.dirs) {
-      // Ordenar por profundidad para crear padres antes que hijos
-      const sorted = [...entry.dirs].sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
-      for (const dir of sorted) {
-        try { await window.api.agentCreateDir(dir) } catch {}
-      }
-    }
-
-    // 2. Restaurar todos los archivos dentro
-    for (const file of (entry.files || [])) {
-      try {
-        const r = await window.api.agentWriteFile(file.path, file.content)
-        if (r?.success !== false) restored.push(file.path)
-        else errors.push(`No se pudo restaurar: ${file.path}`)
-      } catch (e) {
-        errors.push(`Error en ${file.path}: ${e.message}`)
-      }
-    }
-
-    // 3. Si la carpeta fue vaciada por completo (no había archivos), igual se marca
-    if (!entry.files?.length) restored.push(entry.path + ' (directorio vacío)')
+  async restoreCheckpoints(ids) {
+    const generation = this._generation
+    const result = await this._api('agentCheckpointRestore')(this.workspacePath, ids)
+    if (generation !== this._generation) throw new Error('El proyecto cambió durante la restauración.')
+    if (result.success) await this.loadFromDisk()
+    return result
   }
+  restoreMany(ids) { return this.restoreCheckpoints(ids) }
+  restoreCheckpoint(id) { return this.restoreCheckpoints([id]) }
 
-  // ── Helpers ────────────────────────────────────────────────
-
-  /**
-   * Añade un path al checkpoint YA existente (para acumular en la misma sesión).
-   */
-  async addToCheckpoint(id, path, type = 'file') {
-    const cp = this.getById(id)
-    if (!cp) return
-    const already = cp.entries.some(e => e.path === path)
-    if (already) return
-    const tempEntries = []
-    if (type === 'directory') {
-      await this._snapshotDirectory(path, tempEntries)
-    } else {
-      await this._snapshotFile(path, tempEntries)
-    }
-    cp.entries.push(...tempEntries)
-    await this.persist()
-  }
-
-  /**
-   * Guarda estadísticas de líneas (añadidas/eliminadas) en la entrada del checkpoint.
-   */
-  setEntryStats(id, path, added, removed) {
-    const cp = this.getById(id)
-    if (!cp) return
-    const entry = cp.entries.find(e => e.path === path)
-    if (entry) entry.stats = { added, removed }
-    void this.persist()
+  async setEntryStats(id, filePath, added, removed) {
+    const generation = this._generation
+    const checkpoint = await this._api('agentCheckpointStats')(this.workspacePath, id, filePath, added, removed)
+    if (generation === this._generation) this._replace(checkpoint)
   }
 
   async setCheckpointMeta(id, meta = {}) {
-    const cp = this.getById(id)
-    if (!cp) return
-    cp.meta = { ...(cp.meta || {}), ...meta }
-    await this.persist()
+    const generation = this._generation
+    const checkpoint = await this._api('agentCheckpointMeta')(this.workspacePath, id, meta)
+    if (generation === this._generation) this._replace(checkpoint)
   }
 
   getAll() { return [...this.checkpoints].reverse() }
-  getById(id) { return this.checkpoints.find(c => c.id === id) || null }
-  async remove(id) {
-    this.checkpoints = this.checkpoints.filter(c => c.id !== id)
-    await this.persist()
-  }
+  getById(id) { return this.checkpoints.find(checkpoint => checkpoint.id === id) || null }
+  remove(id) { return this.removeMany([id]) }
   async removeMany(ids = []) {
     if (!ids.length) return
-    const idSet = new Set(ids)
-    this.checkpoints = this.checkpoints.filter(c => !idSet.has(c.id))
-    await this.persist()
+    const generation = this._generation
+    await this._api('agentCheckpointRemove')(this.workspacePath, ids)
+    if (generation === this._generation) this.checkpoints = this.checkpoints.filter(item => !ids.includes(item.id))
   }
   async clear() {
-    this.checkpoints = []
-    this._staged = []
-    await this.persist()
+    const generation = this._generation
+    await this._api('agentCheckpointClear')(this.workspacePath)
+    if (generation === this._generation) { this.checkpoints = []; this._staged = [] }
   }
 }
 

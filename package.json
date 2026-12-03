@@ -1,13 +1,15 @@
 {
   "name": "nvcode",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "IDE personalizado con IA integrado y herramientas top tier",
   "main": "src/main/main.js",
   "scripts": {
+    "test": "node --test tests/*.test.cjs tests/*.test.mjs",
     "dev": "concurrently -k -n VITE,ELECTRON -c cyan,yellow \"npm run dev:renderer\" \"npm run dev:electron\"",
     "dev:renderer": "vite",
     "dev:electron": "wait-on tcp:5173 && electron .",
-    "build": "vite build && electron-builder",
+    "build:icons": "node scripts/build-brand-icons.cjs && node scripts/build-brand-light-layers.cjs",
+    "build": "npm run build:icons && vite build && electron-builder",
     "postinstall": "electron-builder install-app-deps"
   },
   "devDependencies": {
@@ -40,16 +42,17 @@
       "dist/renderer/**/*"
     ],
     "win": {
+      "icon": "build/icons/icon.ico",
       "target": "nsis"
     },
     "mac": {
+      "icon": "build/icons/icon.icns",
       "target": "dmg"
     },
     "linux": {
+      "icon": "build/icons",
       "target": "AppImage"
     },
-    "electronRebuild": {
-      "buildFromSource": true
-    }
+    "buildDependenciesFromSource": true
   }
 }
