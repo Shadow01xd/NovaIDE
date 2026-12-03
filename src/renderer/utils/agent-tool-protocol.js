@@ -8,6 +8,14 @@ const tool = (name, description, properties = {}, required = []) => ({
 // The exact argument names used by AIAgent.executeTool. Both OpenAI-compatible
 // providers and Ollama accept this function-tool envelope.
 export const AGENT_TOOLS = [
+  tool('update_plan', 'Organiza una tarea compleja en pasos concretos y actualiza su estado. Las comprobaciones solo se completan cuando el IDE las ejecuta correctamente.', {
+    steps: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: {
+      id: string('Identificador estable del paso.'), title: string('Acción concreta que se realizará.'),
+      status: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'blocked'] },
+      kind: { type: 'string', enum: ['work', 'verification'] },
+    }, required: ['title', 'status'], additionalProperties: false } },
+    explanation: string('Motivo breve de la actualización.'),
+  }, ['steps']),
   tool('read_file', 'Lee un archivo existente antes de modificarlo. Una lectura fallida no significa que el archivo esté vacío.', {
     path: pathParameter, start_line: { type: 'integer', minimum: 1 }, end_line: { type: 'integer', minimum: 1 },
   }, ['path']),
@@ -66,7 +74,7 @@ export function validateToolArguments(name, params) {
     if (!property) throw new Error(name + ': parámetro no válido "' + key + '". Usa los argumentos de esta herramienta, no los de otra.')
     if (property.type === 'string' && typeof value !== 'string'
       || property.type === 'integer' && (!Number.isInteger(value) || value < (property.minimum ?? -Infinity))
-      || property.type === 'array' && (!Array.isArray(value) || value.length < (property.minItems || 0) || value.length > (property.maxItems || Infinity) || value.some(item => typeof item !== property.items.type))) {
+      || property.type === 'array' && (!Array.isArray(value) || value.length < (property.minItems || 0) || value.length > (property.maxItems || Infinity) || value.some(item => property.items.type === 'object' ? !item || typeof item !== 'object' || Array.isArray(item) : typeof item !== property.items.type))) {
       throw new Error(name + ': tipo o valor inválido para "' + key + '".')
     }
   }

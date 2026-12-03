@@ -45,6 +45,7 @@ async function agentClass(clock, api = {}) {
   };
   vm.runInNewContext(read('src/renderer/utils/agent-tool-protocol.js').replace(/^export /gm, ''), context);
   vm.runInNewContext(read('src/renderer/utils/edit-evidence.js').replace(/^export /gm, ''), context);
+  vm.runInNewContext(read('src/renderer/utils/agent-task-state.js').replace(/^export /gm, ''), context);
   const source = read('src/renderer/components/ai-agent.js').replace(/^import .*?;\r?\n/gm, '').replace(/^export /gm, '');
   vm.runInNewContext(source + '\nthis.Agent = AIAgent;', context);
   return context.Agent;
@@ -62,7 +63,7 @@ test('provider IPC receives function schemas and cleans up when invocation rejec
   const controller = new AbortController();
   await assert.rejects(agent._streamViaIPC('deepseek', [{ role: 'user', content: 'edit' }], () => {}, controller.signal), /IPC unavailable/);
   assert.equal(received[3], 19);
-  assert.equal(received[4].length, 20);
+  assert.equal(received[4].length, 21);
   assert.ok(received[4].some(tool => tool.function.name === 'search_replace'));
   assert.equal(received[4].some(tool => tool.function.name === 'replace_selection'), false);
   assert.equal(removed, 1);
@@ -149,7 +150,7 @@ test('local agent prompt fits the execution contract without embedding duplicate
   assert.match(focused, /Criterios concretos/);
   assert.match(focused, /imágenes/);
   assert.doesNotMatch(focused, /old\.jpg/);
-  assert.equal(agent.getExecutionTools().length, 19);
+  assert.equal(agent.getExecutionTools().length, 20);
   assert.equal(agent.getExecutionTools().some(tool => tool.function.name === 'apply_diff'), false);
   agent.provider = 'deepseek';
   assert.equal(agent.getExecutionTools().some(tool => tool.function.name === 'apply_diff'), true);

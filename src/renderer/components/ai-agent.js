@@ -14,6 +14,7 @@ import { checkpointManager } from "../utils/checkpoint-manager.js";
 import { AGENT_TOOLS, AGENT_EXECUTION_TOOLS, validateToolArguments, isEditRequest, extractDirectFileEdits } from "../utils/agent-tool-protocol.js";
 import { streamOllamaAgent } from "../utils/ollama-agent-stream.js";
 import { describeEditEvidence, assessRequestedEdits } from "../utils/edit-evidence.js";
+import { createTaskState } from "../utils/agent-task-state.js";
 import { icon } from "../utils/icons.js";
 import { createFrameBatcher } from "../utils/frame-batcher.js";
 import { setSurfaceVisible, isSurfaceVisible, transitionSurfaceGroup, removeSurface } from "../utils/surface-motion.js";
@@ -171,6 +172,118 @@ export class AIAgent {
     if (!result?.success) throw new Error(result?.error || "No se pudo explorar el proyecto.");
     this._projectContext = this.formatFileTree(result.tree).slice(0, 14000);
     await this.detectProjectType();
+  }
+
+  taskForTurn(turn = this._activeTurn) {
+    if (!turn) return null;
+    if (!turn.taskState) {
+      turn.taskState = createTaskState({ request: turn.userRequest || "", workspace: turn.workspace || this.state.currentFolder || "" });
+      turn.taskState.updatePlan([
+        { id: "inspect", title: "Revisar la estructura del proyecto", status: "completed", kind: "work" },
+        { id: "edit", title: "Aplicar los cambios solicitados", status: "in_progress", kind: "work" },
+        { id: "verify", title: "Comprobar el resultado", status: "pending", kind: "verification" },
+      ]);
+      turn.automaticPlan = true;
+    }
+    return turn.taskState;
+  }
+
+  syncTaskState(turn = this._activeTurn) {
+    if (!turn?.taskState) return;
+    const message = this.messages.find(item => item.id === turn.userMessageId);
+    if (!message) return;
+    message.task = turn.taskState.snapshot();
+    this.renderTaskProgress(message, turn.userMessageEl);
+  }
+
+  renderTaskProgress(message, rootEl = null) {
+    if (!message?.task || typeof document === "undefined") return;
+    const root = rootEl || this.container.querySelector(`.ai-msg--user[data-message-id="${message.id}"]`);
+    const bubble = root?.querySelector?.(".ai-msg-bubble");
+    if (!bubble?.appendChild) return;
+    let panel = bubble.querySelector(".ai-task-progress");
+    if (!panel) { panel = document.createElement("details"); panel.className = "ai-task-progress"; panel.open = Boolean(this._activeTurn?.userMessageId === message.id); bubble.appendChild(panel); }
+    const labels = { pending: "Pendiente", in_progress: "En curso", completed: "Hecho", blocked: "Pendiente", running: "Verificando", passed: "Comprobado", failed: "Con errores", unavailable: "Sin comprobar", cancelled: "Cancelado", interrupted: "Interrumpido" };
+    const verification = message.task.verification || {};
+    const status = message.rollbackStatus === "restored" ? "Código restaurado" : message.status === "interrupted" ? "Interrumpido" : labels[verification.status] || "En curso";
+    panel.innerHTML = `<summary><span>Plan y comprobaciones</span><span class="ai-task-status" data-status="${escapeHtml(verification.status || "pending")}">${escapeHtml(status)}</span></summary>
+      <ol>${(message.task.plan || []).map(step => `<li data-status="${escapeHtml(step.status)}"><span>${escapeHtml(step.title)}</span><span class="ai-task-step-status">${escapeHtml(labels[step.status] || step.status)}</span></li>`).join("")}</ol>
+      ${(verification.checks || []).map(check => `<details class="ai-task-check"><summary><span>${escapeHtml(check.label || check.id)}</span><span>${escapeHtml(labels[check.status] || check.status)}</span></summary><code>${escapeHtml(check.command || "")}</code>${check.stdout || check.stderr || check.error ? `<pre>${escapeHtml([check.stdout, check.stderr, check.error].filter(Boolean).join("\n").slice(-6000))}</pre>` : ""}</details>`).join("")}
+      ${verification.reason ? `<p class="ai-task-reason">${escapeHtml(verification.reason)}</p>` : ""}`;
+  }
+
+  async verifyTurn(turn, signal) {
+    this._inFlightTools ||= new Set();
+    const pending = this.performTurnVerification(turn, signal);
+    this._inFlightTools.add(pending);
+    try { return await pending; }
+    finally { this._inFlightTools.delete(pending); }
+  }
+
+  async performTurnVerification(turn, signal) {
+    const task = this.taskForTurn(turn);
+    const current = () => this._activeTurn === turn && !signal?.aborted;
+    if (!current()) return { status: "cancelled", retry: false };
+    if (task.verification.status === "passed" && task.verification.revision === task.revision) return { status: "passed", retry: false, verified: true };
+    if (["unavailable", "cancelled"].includes(task.verification.status) && task.verification.revision === task.revision) return { status: task.verification.status, retry: false };
+    if (turn.automaticPlan) task.updatePlan(task.plan.map(step => step.kind === "work" ? { ...step, status: "completed" } : step));
+    const changedPaths = [...(turn.appliedPaths || [])];
+    let inspection;
+    try {
+      inspection = window.api.agentInspectVerification ? await window.api.agentInspectVerification({ changedPaths }) : { checks: [], unavailableReasons: ["La verificación automática no está disponible en esta versión."] };
+    } catch (error) {
+      task.beginVerification([{ id: "project-configuration", label: "Revisar configuración del proyecto", command: "" }]);
+      const outcome = task.finishVerification({ status: "failed", checks: [{ id: "project-configuration", status: "failed", error: error.message }] });
+      this.syncTaskState(turn);
+      return outcome;
+    }
+    if (!current()) return { status: "cancelled", retry: false };
+    const plannedChecks = inspection.checks || [];
+    const checks = plannedChecks.filter(check => check.status === "available");
+    const unavailable = reason => {
+      task.beginVerification(plannedChecks);
+      const result = task.finishVerification({ status: "unavailable", reason, checks: plannedChecks.map(check => ({ ...check, status: "unavailable", reason })) });
+      this.syncTaskState(turn);
+      return result;
+    };
+    if (!checks.length) return unavailable((inspection.unavailableReasons || []).join(" ") || "No hay comprobaciones automáticas disponibles para estos archivos.");
+    if (this.confirmCommands) {
+      const accepted = await this.requestConfirmation("run_command", { command: checks.map(check => check.command).join("\n"), cwd: turn.workspace }, "Comprobar los cambios del proyecto:\n" + checks.map(check => check.command).join("\n"));
+      if (!current()) return { status: "cancelled", retry: false };
+      if (!accepted) return unavailable("No se ejecutaron las comprobaciones porque no se autorizó su ejecución.");
+    }
+    const paths = [{ path: turn.workspace, type: "directory", exclude: inspection.snapshotExclusions || [".git", "node_modules", ".venv", "venv"] }];
+    let checkpointId;
+    try { checkpointId = await this.prepareCheckpoint("run_command", { command: checks.map(check => check.command).join("; ") }, paths); }
+    catch (error) { return unavailable("No se ejecutó la verificación porque no se pudo guardar una versión anterior del proyecto: " + error.message); }
+    let result;
+    task.beginVerification(plannedChecks);
+    turn.phase = "verification";
+    try {
+      this.syncTaskState(turn);
+      this.updateUIState();
+      await this.saveConversation();
+      if (!current()) result = { status: "cancelled", reason: "La tarea se detuvo antes de ejecutar las comprobaciones." };
+      else {
+        const reqId = "verify_" + generateId();
+        turn.verificationRequest = reqId;
+        result = await window.api.agentVerifyWorkspace({ reqId, changedPaths, checkIds: plannedChecks.map(check => check.id) });
+      }
+    }
+    catch (error) { result = { status: signal?.aborted ? "cancelled" : "failed", checks: checks.map(check => ({ id: check.id, status: "failed", error: error.message })) }; }
+    finally {
+      turn.verificationRequest = null;
+      turn.phase = "editing";
+      try { await checkpointManager.captureAfter(checkpointId, paths); }
+      catch (error) { result = { status: "failed", checks: checks.map(check => ({ id: check.id, status: "failed", error: "No se pudo registrar el resultado de la comprobación: " + error.message })) }; }
+    }
+    const outcome = task.finishVerification(result);
+    this.syncTaskState(turn);
+    if (current()) {
+      this.updateUIState();
+      await this.saveConversation();
+    }
+    return outcome;
   }
 
   render() {
@@ -774,6 +887,7 @@ export class AIAgent {
 Puedes explorar y modificar los archivos de la carpeta de proyecto abierta usando las herramientas del IDE.
 Tu misión: completar tareas de programación con código limpio, correcto y de producción.
 Cuando el usuario solicita un cambio, aplícalo directamente mediante herramientas. Un bloque de código en el chat no modifica ningún archivo y no completa la tarea. No pidas que copie o inserte el código. Resume únicamente las modificaciones que realmente se guardaron y los resultados observados.
+En tareas de varios pasos o archivos, usa update_plan para organizar el trabajo y mantener sus estados al día. El IDE ejecutará comprobaciones apropiadas después de tus ediciones; si devuelve fallos, corrige los archivos usando la salida real. No declares aprobada una prueba que no se ejecutó, ni completes pasos pendientes del plan por suposición.
 
 ${projectName ? `Proyecto activo: **${projectName}**` : ""}${projectHint}
 Carpeta: ${folder}
@@ -924,6 +1038,7 @@ Proyecto: ${this.state.currentFolder || "No hay carpeta abierta"}
 Archivo activo: ${this.state.currentFile || "Ninguno"}
 ${this.mode === "planner" ? "Planifica brevemente la tarea y ejecuta los cambios solicitados." : "Ejecuta directamente los cambios que pide el usuario."}
 Usa las herramientas disponibles para leer, buscar, crear y modificar archivos reales del proyecto. Un bloque de código o un parche escrito en el chat NO aplica cambios. No pidas copiar o insertar código.
+En tareas complejas usa update_plan para organizar pasos concretos y actualizar lo que terminaste. El IDE ejecuta las comprobaciones apropiadas al terminar tus ediciones; si te devuelve errores, corrige su causa. No repitas pruebas o compilaciones con run_command si el IDE ya comprobó la misma revisión. Solo los resultados reales completan la verificación.
 Antes de editar un archivo existente, usa read_file en este turno. Una lectura fallida no significa que el archivo esté vacío: corrige la ruta, no reconstruyas el proyecto. Conserva las funciones y el contenido que el usuario no pidió eliminar.
 Prefiere search_replace con texto exacto para cambios puntuales. Usa write_file con contenido completo para un rediseño amplio; create_file solo para archivos nuevos. Usa rutas relativas al proyecto. No inventes resultados ni afirmes que guardaste algo sin una herramienta exitosa.
 Si una herramienta falla, corrige la causa con su resultado. Después de guardar, revisa los cambios observados: copiar el archivo anterior o reparar su formato no completa una petición distinta de diseño o imágenes. Cuando termines, resume brevemente los cambios guardados. No generes más cambios después de completar la petición.
@@ -1247,6 +1362,7 @@ HERRAMIENTAS DISPONIBLES
       editRecoveryAttempts: 0,
     };
     this._activeTurn = turn;
+    if (turn.editRequested) { this.taskForTurn(turn); this.syncTaskState(turn); }
 
     this.pendingContext = null;
     this.updateContextDisplay();
@@ -1441,6 +1557,41 @@ HERRAMIENTAS DISPONIBLES
         visibleText = incompleteChanges ? "El archivo se guardó, pero faltan cambios solicitados: " + assessment.missing.join(" ") : "El modelo todavía no ha aplicado cambios a los archivos.";
         draft.displayContent = visibleText;
       }
+      let verificationOutcome;
+      if (!toolCalls.length && !needsEditRecovery && turn?.taskState?.revision > 0) {
+        verificationOutcome = await this.verifyTurn(turn, signal);
+        if (!isCurrent()) return;
+        const completion = turn.taskState.canComplete();
+        if (["passed", "unavailable"].includes(verificationOutcome.status) && !completion.complete && completion.pendingSteps?.length) {
+          turn.planRecoveryAttempts = (turn.planRecoveryAttempts || 0) + 1;
+          verificationOutcome = { status: "plan_pending", retry: turn.planRecoveryAttempts <= 2, stop: turn.planRecoveryAttempts > 2,
+            feedback: "Las comprobaciones ya se ejecutaron, pero el plan conserva pasos pendientes: " + completion.pendingSteps.join(", ") + ". Usa update_plan para reflejar lo que realmente terminaste o completa los pasos restantes. No vuelvas a ejecutar comprobaciones si no cambiaste archivos." };
+        }
+        if (verificationOutcome.status === "plan_pending") {
+          visibleText = "El plan todavía tiene pasos pendientes. " + (verificationOutcome.retry ? "El agente está revisando qué falta completar." : "Se alcanzó el límite de revisión; los cambios y sus comprobaciones se conservaron.");
+          draft.displayContent = visibleText;
+          if (verificationOutcome.stop) {
+            const user = this.messages.find(message => message.id === turn.userMessageId);
+            if (user) user.status = "error";
+          }
+        } else if (verificationOutcome.status === "failed") {
+          visibleText = verificationOutcome.retry ? "Los cambios están guardados, pero las comprobaciones detectaron errores. El agente está preparando una corrección." : "Las comprobaciones siguen fallando. El código y los errores quedaron guardados; puedes restaurar el estado anterior.";
+          draft.displayContent = visibleText;
+          if (!verificationOutcome.retry) {
+            draft.error = verificationOutcome.feedback;
+            const user = this.messages.find(message => message.id === turn.userMessageId);
+            if (user) user.status = "error";
+          }
+        } else {
+          const fact = verificationOutcome.status === "passed" ? "Comprobaciones ejecutadas correctamente." : "Verificación pendiente: " + (turn.taskState.verification.reason || "no se ejecutaron comprobaciones automáticas.");
+          visibleText = visibleText + (visibleText ? "\n\n" : "") + fact;
+          draft.displayContent = visibleText;
+          if (verificationOutcome.status !== "passed") {
+            const user = this.messages.find(message => message.id === turn.userMessageId);
+            if (user) user.status = "completed_unverified";
+          }
+        }
+      }
       latestRendered = visibleText;
       this.finalizeMessage(
         msgEl,
@@ -1448,9 +1599,16 @@ HERRAMIENTAS DISPONIBLES
           (toolCalls.length ? "Usando herramientas para resolverlo..." : ""),
       );
       draft.content = fullResponse;
-      draft.status = "completed";
+      draft.status = verificationOutcome?.stop ? "error" : "completed";
       await this.saveConversation();
       if (!isCurrent()) return;
+
+      if (verificationOutcome?.retry) {
+        this.pushInternalMessage(verificationOutcome.feedback + "\nCorrige los archivos afectados con herramientas y revisa los pasos pendientes del plan. El IDE volverá a ejecutar las comprobaciones después del cambio.");
+        await this.streamResponse(iteration + 1);
+        return;
+      }
+      if (verificationOutcome?.stop) return;
 
       if (needsEditRecovery) {
         if ((turn.editRecoveryAttempts || 0) < 2) {
@@ -1509,6 +1667,12 @@ HERRAMIENTAS DISPONIBLES
         if (pendingCalls.length)
           await this.runToolCallsInParallel(pendingCalls, msgEl, signal);
         if (!isCurrent()) return;
+        if (turn?.recoveryStopped) {
+          const user = this.messages.find(message => message.id === turn.userMessageId);
+          if (user) user.status = "error";
+          this.appendSystemNote(turn.recoveryStopped);
+          return;
+        }
         // Limpiar para la siguiente iteración
         this._earlyCallPromises = new Map();
 
@@ -1707,6 +1871,9 @@ HERRAMIENTAS DISPONIBLES
       this.abortController = null;
     }
     this.isStreaming = false;
+    this._toolDrain = Promise.allSettled([...(this._inFlightTools || [])]);
+    const verificationRequest = this._activeTurn?.verificationRequest;
+    if (verificationRequest && window.api.agentCancelVerification) void window.api.agentCancelVerification(verificationRequest).catch(error => console.warn("[Nova AI] Cancelar verificación:", error));
     const message = this.messages.find(item => item.id === this._activeTurn?.userMessageId);
     if (message && message.status === "running") message.status = "interrupted";
     for (const draft of this.messages) {
@@ -1950,7 +2117,7 @@ HERRAMIENTAS DISPONIBLES
   // ==========================================================================
 
   async runToolCallsInParallel(toolCalls, msgEl, signal) {
-    const isCurrent = () => !signal || (!signal.aborted && this.abortController?.signal === signal);
+    const isCurrent = () => !this._activeTurn?.recoveryStopped && (!signal || (!signal.aborted && this.abortController?.signal === signal));
     const reads = new Set(["read_file", "read_multiple_files", "list_files", "get_project_structure", "search_in_files", "get_diagnostics", "get_open_file"]);
     let pendingReads = [];
     const flushReads = async () => {
@@ -2164,9 +2331,18 @@ HERRAMIENTAS DISPONIBLES
       this.showStatus?.(failure.message, "error");
     }
     if (!isCurrent()) return false;
+    // Commands can modify sources even when their exit code is nonzero. A
+    // previously passed check cannot validate the files after such a command.
+    if (tool === "run_command" && mutationStarted && this._activeTurn?.taskState?.revision > 0) {
+      this._activeTurn.taskState.recordMutation({ tool, paths });
+      this.syncTaskState();
+    }
     if (failure) {
       this.updateToolStep(step, "error", tool, params);
-      report(this.buildToolFailureFeedback(tool, params, failure));
+      const recovery = this.taskForTurn()?.recordToolFailure(call, failure);
+      this.syncTaskState();
+      if (recovery?.stop && this._activeTurn) this._activeTurn.recoveryStopped = recovery.feedback;
+      report(this.buildToolFailureFeedback(tool, params, failure) + (recovery?.feedback ? "\n\n" + recovery.feedback : ""));
       return false;
     }
     let observed = "";
@@ -2176,6 +2352,9 @@ HERRAMIENTAS DISPONIBLES
       if (after?.success) {
         if (oldContent !== null && after.content === oldContent) {
           this.updateToolStep(step, "error", tool, params);
+          const recovery = this.taskForTurn()?.recordToolFailure(call, new Error("El contenido del archivo no cambió. No repitas la misma escritura."));
+          this.syncTaskState();
+          if (recovery?.stop && this._activeTurn) this._activeTurn.recoveryStopped = recovery.feedback;
           report('[Error en "' + tool + '"] El contenido del archivo no cambió. No afirmes que se aplicó una modificación. No repitas la misma escritura completa. Usa search_replace para modificar un bloque exacto.\nPetición original que debes completar: ' + (this._activeTurn?.userRequest || "Revisa la petición del usuario."));
           return false;
         }
@@ -2198,6 +2377,8 @@ HERRAMIENTAS DISPONIBLES
     if (paths.length && tool !== "run_command" && this._activeTurn) {
       this._activeTurn.appliedPaths ||= new Set();
       for (const item of paths) this._activeTurn.appliedPaths.add(item.path);
+      this.taskForTurn().recordMutation({ tool, paths });
+      this.syncTaskState();
     }
     report('[Resultado de "' + tool + '"]\n' + (typeof result === "string" ? result : JSON.stringify(result, null, 2)) + observed);
     if (isCurrent()) await this.saveConversation();
@@ -2389,6 +2570,7 @@ HERRAMIENTAS DISPONIBLES
     const dir = (params.directory || ".").split(/[/\\]/).pop() || ".";
     const files = (params.paths || []).length;
     const map = {
+      update_plan: "Actualizando el plan de trabajo",
       read_file: `Leyendo ${file}`,
       read_multiple_files: `Leyendo ${files} archivo${files !== 1 ? "s" : ""}`,
       write_file: `Escribiendo ${file}`,
@@ -2582,6 +2764,7 @@ HERRAMIENTAS DISPONIBLES
     const resolve = (p) => this.resolvePath(p);
 
     const allowedTools = [
+      "update_plan",
       "read_file",
       "read_multiple_files",
       "write_file",
@@ -2610,6 +2793,14 @@ HERRAMIENTAS DISPONIBLES
     }
 
     switch (tool) {
+      case "update_plan": {
+        const task = this.taskForTurn();
+        if (!task) throw new Error("No hay una tarea activa que pueda planificarse.");
+        task.updatePlan(params.steps, params.explanation || "");
+        this._activeTurn.automaticPlan = false;
+        this.syncTaskState();
+        return JSON.stringify({ plan: task.plan, verification: task.verification.status });
+      }
       case "read_file": {
         const fp = resolve(params.path);
         const opts = {};
@@ -3139,6 +3330,7 @@ HERRAMIENTAS DISPONIBLES
       if (msg.checkpointId) {
         this.attachRollbackActionToUserMessage(msg.id, msg.checkpointId, el);
       }
+      this.renderTaskProgress(msg, el);
     } else {
       el.innerHTML = `
         <div class="ai-msg-header">
@@ -3761,7 +3953,7 @@ HERRAMIENTAS DISPONIBLES
       const iter = this._streamIteration || 0;
       const maxIterations = this.state.settings?.maxIterations || 25;
       const iterText = iter > 0 ? ` (paso ${iter}/${maxIterations})` : "";
-      status.innerHTML = `<span class="ai-status-dot"></span>Agente trabajando${iterText}...`;
+      status.innerHTML = this._activeTurn?.phase === "verification" ? `<span class="ai-status-dot"></span>Comprobando los cambios…` : `<span class="ai-status-dot"></span>Agente trabajando${iterText}...`;
     } else {
       setSurfaceVisible(sendBtn, true, { display: 'flex', distance: 3 });
       setSurfaceVisible(stopBtn, false, { display: 'flex', distance: 3 });

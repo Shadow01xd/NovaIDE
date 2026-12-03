@@ -113,6 +113,9 @@ contextBridge.exposeInMainWorld('api', {
   agentCreateDir:           (p)         => ipcRenderer.invoke('agent:createDir', p),
   agentMoveFile:            (src, dest) => ipcRenderer.invoke('agent:moveFile', src, dest),
   agentPreflightMove:       (src, dest) => ipcRenderer.invoke('agent:moveFile', src, dest, { validateOnly: true }),
+  agentInspectVerification: (options) => ipcRenderer.invoke('agent:inspectVerification', options),
+  agentVerifyWorkspace:     (options) => ipcRenderer.invoke('agent:verifyWorkspace', options),
+  agentCancelVerification:  (reqId) => ipcRenderer.invoke('agent:cancelVerification', reqId),
   agentRunCommand:          (cmd, cwd)  => ipcRenderer.invoke('agent:runCommand', cmd, cwd),
   agentRunCommandLive:      (cmd, cwd, reqId) => ipcRenderer.invoke('agent:runCommandLive', cmd, cwd, reqId),
   onCmdOutput: (fn) => {

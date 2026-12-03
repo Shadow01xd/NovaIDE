@@ -43,7 +43,7 @@ async function fixture(t) {
     escapeHtml: value => String(value), renderMarkdown: value => String(value), estimateTokens: () => 0, icon: () => '',
     MemoryManager: { read: async () => ({ success: true, content: '' }) },
   }
-  for (const file of ['utils/checkpoint-manager.js', 'utils/agent-tool-protocol.js', 'utils/edit-evidence.js']) {
+  for (const file of ['utils/checkpoint-manager.js', 'utils/agent-tool-protocol.js', 'utils/edit-evidence.js', 'utils/agent-task-state.js']) {
     vm.runInNewContext(read('src/renderer/' + file).replace(/^export /gm, ''), context)
   }
   vm.runInNewContext(read('src/renderer/state.js').replace(/^export /gm, '') + '\nthis.stateValue = state', context)

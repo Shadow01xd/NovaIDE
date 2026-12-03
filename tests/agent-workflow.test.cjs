@@ -68,6 +68,7 @@ function fixture(t) {
     vm.runInNewContext(read('src/renderer/utils/checkpoint-manager.js').replace(/^export /gm, ''), context)
     vm.runInNewContext(read('src/renderer/utils/agent-tool-protocol.js').replace(/^export /gm, ''), context)
     vm.runInNewContext(read('src/renderer/utils/edit-evidence.js').replace(/^export /gm, ''), context)
+    vm.runInNewContext(read('src/renderer/utils/agent-task-state.js').replace(/^export /gm, ''), context)
     const source = read('src/renderer/components/ai-agent.js').replace(/^import .*?;\r?\n/gm, '').replace(/^export /gm, '')
     vm.runInNewContext(source + '\nthis.Agent = AIAgent;this.checkpoints = checkpointManager', context)
     const input = { value: '', style: {} }, historyList = { innerHTML: '' }, messagesNode = { innerHTML: '' }
@@ -696,7 +697,8 @@ test('cleanup-only writes cannot satisfy a redesign and image request, but a sub
   assert.equal(fs.readFileSync(file, 'utf8'), improved)
   assert.equal(run.providerCalls.length, 4)
   const user = run.agent.messages.find(message => message.role === 'user')
-  assert.equal(user.status, 'completed')
+  assert.equal(user.status, 'completed_unverified')
+  assert.equal(user.task.verification.status, 'unavailable')
   assert.ok(user.checkpointId)
   assert.ok(run.agent.messages.some(message => /faltan cambios solicitados/.test(message.displayContent || '')))
   assert.equal((await run.agent.rollbackToUserMessage(user.id)).success, true)

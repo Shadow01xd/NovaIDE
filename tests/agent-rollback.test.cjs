@@ -81,6 +81,7 @@ function runtime({ result = { success: true, restored: ['/project/a.js'], delete
     setSurfaceVisible: () => Promise.resolve(true),
     removeSurface: element => { element?.remove(); return Promise.resolve(true) },
   }
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/renderer/utils/agent-task-state.js'), 'utf8').replace(/^export /gm, ''), context)
   const source = fs.readFileSync(sourceFile, 'utf8').replace(/^import .*?;\r?\n/gm, '').replace(/^export /gm, '')
   vm.runInNewContext(source + '\nthis.Agent = AIAgent', context)
   const agent = Object.create(context.Agent.prototype)

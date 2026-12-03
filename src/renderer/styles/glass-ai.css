@@ -227,6 +227,19 @@
 .ide-ai .ai-confirm-card--active, .ide-ai .ai-confirm-overlay-card.ai-confirm-card--active { animation: none; }
 .ide-ai .ai-diff-line--add, .ide-ai .ai-diff-line--del { border-left-width: 1px; }
 .ide-ai .ai-system-note { opacity: 1; }
+.ide-ai .ai-task-progress { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--glass-border); color: var(--text1); font: 11px/1.6 var(--font-ui); }
+.ide-ai .ai-task-progress > summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; color: var(--text0); }
+.ide-ai .ai-task-progress summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.ide-ai .ai-task-progress ol { list-style: none; margin: 10px 0 0; padding: 0; }
+.ide-ai .ai-task-progress li { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0; }
+.ide-ai .ai-task-step-status, .ide-ai .ai-task-status { flex-shrink: 0; color: var(--text1); }
+.ide-ai .ai-task-status[data-status="passed"] { color: var(--success); }
+.ide-ai .ai-task-status[data-status="failed"] { color: var(--error); }
+.ide-ai .ai-task-check { margin-top: 8px; }
+.ide-ai .ai-task-check > summary { cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.ide-ai .ai-task-check code { display: block; margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ide-ai .ai-task-check pre { max-height: 180px; overflow: auto; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--font-mono); }
+.ide-ai .ai-task-reason { margin: 8px 0 0; color: var(--text1); overflow-wrap: anywhere; }
 .ide-ai .ai-history-view { min-height: 0; }
 .ide-ai .ai-history-header { padding: 14px 16px; border-color: var(--glass-border); }
 .ide-ai .ai-history-header h3 { text-transform: none; letter-spacing: normal; color: var(--text0); font-size: 12px; }

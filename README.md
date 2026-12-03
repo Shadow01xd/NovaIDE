@@ -28,11 +28,14 @@
 ## 🔥 Características Destacadas
 
 ### 🧠 NVCode Intelligence (Agente Pro)
-El Agente de IA ahora es más metódico y autónomo que nunca:
-- **Chain of Thought (CoT)**: Puedes ver el bloque de **Razonamiento** de la IA en tiempo real antes de cada acción.
-- **Auto-Corrección (Diagnostics)**: La IA lee los errores del editor (`get_diagnostics`) y corrige sus propios fallos de sintaxis.
-- **Streaming Robusto**: Buffering de tokens mejorado para evitar cortes en respuestas largas.
-- **Protocolos Agentic**: Capacidad para crear estructuras de proyectos completas desde cero de forma fiable.
+El agente trabaja sobre el proyecto abierto y conserva un historial por conversación:
+- **Edición directa**: Lee, crea, modifica, mueve y elimina archivos y carpetas con herramientas del proyecto; los cambios se sincronizan con el editor.
+- **Plan y comprobaciones**: Guarda los pasos de cada solicitud y muestra los comandos ejecutados, su salida y su resultado dentro del chat.
+- **Verificación real**: Detecta los scripts de tipos, pruebas y compilación de proyectos Node. Para JavaScript sin scripts, puede comprobar la sintaxis. Solicita autorización para ejecutar comandos según la configuración del agente.
+- **Reparación limitada**: Devuelve los errores reales al modelo para que corrija y vuelva a comprobar. Permite hasta dos intentos de reparación de pruebas fallidas y detiene errores de herramientas repetidos.
+- **Restaurar cambios**: Los checkpoints permiten recuperar los archivos anteriores a una solicitud conservando los mensajes. Los cambios posteriores que entren en conflicto bloquean la restauración.
+
+La calidad de las modificaciones depende del modelo seleccionado. Si faltan dependencias o no hay comprobaciones compatibles, el resultado queda **sin comprobar**; una prueba aprobada tampoco garantiza que el diseño o la funcionalidad solicitada sean correctos. La verificación automática no instala dependencias ni ejecuta servidores de desarrollo.
 
 ### ⏪ Sistema de Deshacer/Rehacer Profesional
 No pierdas ni una línea de código:
